@@ -224,23 +224,30 @@ describe('EPUBExporter', () => {
         expect(pngAdded).toBe(true);
     });
 
-    it('Uses split for data URI cover', async () => {
+    it('Uses split for data URI cover and preserves PNG cover mime/extension', async () => {
+        let zipInstance;
         global.JSZip = class {
-            constructor() { this.files = {}; }
+            constructor() { this.files = {}; zipInstance = this; }
             file(name, content, opts) {
-                if (name === 'OEBPS/images/cover.jpg') {
-                    expect(content).toBe('coverdata');
-                    expect(opts.base64).toBe(true);
-                }
                 this.files[name] = { content, opts };
             }
             generateAsync() { return Promise.resolve('blob'); }
         };
         const exporter = new EPUBExporter();
         const manga = { name: 'Test', authors: ['Author'] };
-        const chapters = [];
-        const coverBase64 = 'data:image/jpeg;base64,coverdata';
-        await exporter.export(manga, chapters, coverBase64);
+        const chapters = [{ title: 'Ch1', content: [{ type: 'image', data: { base64: 'p1', contentType: 'image/png' } }] }];
+
+        await exporter.export(manga, chapters, 'data:image/jpeg;base64,coverdata');
+        expect(zipInstance.files['OEBPS/images/cover.jpg']).toEqual({ content: 'coverdata', opts: { base64: true } });
+        expect(zipInstance.files['OEBPS/content.opf'].content)
+            .toContain('href="images/cover.jpg" media-type="image/jpeg"');
+        expect(zipInstance.files['OEBPS/chapter1.xhtml'].content).toContain('src="images/cover.jpg"');
+
+        await exporter.export(manga, chapters, 'data:image/png;base64,pngcover');
+        expect(zipInstance.files['OEBPS/images/cover.png']).toEqual({ content: 'pngcover', opts: { base64: true } });
+        expect(zipInstance.files['OEBPS/content.opf'].content)
+            .toContain('href="images/cover.png" media-type="image/png"');
+        expect(zipInstance.files['OEBPS/chapter1.xhtml'].content).toContain('src="images/cover.png"');
     });
 
     it('Calls warn for unsupported image block', async () => {

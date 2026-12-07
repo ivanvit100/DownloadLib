@@ -971,12 +971,14 @@ describe('RanobeLibService', () => {
                 chapterMeta: { id: 1, manga_id: 2 },
                 skipCompression: true,
                 imageFit: { maxWidth: 560, maxHeight: 740 },
-                grayscale: true
+                grayscale: true,
+                clampLevels: true,
+                autoCrop: true
             }
         );
         expect(compress).toHaveBeenCalledTimes(1);
         expect(compress).toHaveBeenCalledWith('raw', 'image/png', expect.objectContaining({
-            maxWidth: 560, maxHeight: 740, grayscale: true
+            maxWidth: 560, maxHeight: 740, grayscale: true, clampLevels: true, autoCrop: true
         }));
         expect(fitResult).toEqual([{ type: 'image', data: { base64: 'compressed', contentType: 'image/jpeg' } }]);
 

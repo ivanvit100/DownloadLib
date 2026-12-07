@@ -24,11 +24,14 @@ function setupDOM() {
             <select id="settingsImageFormat">
                 <option value="image/jpeg">JPEG</option>
                 <option value="image/webp">WebP</option>
+                <option value="image/png+gray4">PNG 4-bit (E-Ink Ч/Б)</option>
             </select>
             <input id="settingsImageQuality" type="number" />
             <input id="settingsImageMaxWidth" type="number" />
             <input id="settingsImageMaxHeight" type="number" />
             <input id="settingsImageGrayscale" type="checkbox" />
+            <input id="settingsImageClampLevels" type="checkbox" />
+            <input id="settingsImageAutoCrop" type="checkbox" />
             <button id="saveImageSettingsBtn">Применить</button>
         </div>
         <input id="settingsFitFb2Images" type="checkbox" />
@@ -213,12 +216,16 @@ describe('image processing settings', () => {
         expect(document.getElementById('settingsImageMaxWidth').value).toBe('');
         expect(document.getElementById('settingsImageMaxHeight').value).toBe('');
         expect(document.getElementById('settingsImageGrayscale').checked).toBe(false);
+        expect(document.getElementById('settingsImageClampLevels').checked).toBe(false);
+        expect(document.getElementById('settingsImageAutoCrop').checked).toBe(false);
 
         localStorage.setItem('manga_parser_image_format', 'image/webp');
         localStorage.setItem('manga_parser_image_quality', '85');
         localStorage.setItem('manga_parser_image_max_width', '1264');
         localStorage.setItem('manga_parser_image_max_height', '1680');
         localStorage.setItem('manga_parser_image_grayscale', 'true');
+        localStorage.setItem('manga_parser_image_clamp_levels', 'true');
+        localStorage.setItem('manga_parser_image_auto_crop', 'true');
 
         SettingsController._renderImageSettings();
         expect(document.getElementById('settingsImageFormat').value).toBe('image/webp');
@@ -226,6 +233,8 @@ describe('image processing settings', () => {
         expect(document.getElementById('settingsImageMaxWidth').value).toBe('1264');
         expect(document.getElementById('settingsImageMaxHeight').value).toBe('1680');
         expect(document.getElementById('settingsImageGrayscale').checked).toBe(true);
+        expect(document.getElementById('settingsImageClampLevels').checked).toBe(true);
+        expect(document.getElementById('settingsImageAutoCrop').checked).toBe(true);
 
         document.getElementById('imageProcessingFields').remove();
         expect(() => SettingsController._renderImageSettings()).not.toThrow();
@@ -247,7 +256,29 @@ describe('image processing settings', () => {
         grayscale.dispatchEvent(new Event('change'));
         expect(localStorage.getItem('manga_parser_image_grayscale')).toBe('true');
 
+        const clamp = document.getElementById('settingsImageClampLevels');
+        clamp.checked = true;
+        clamp.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_clamp_levels')).toBe('true');
+
+        const crop = document.getElementById('settingsImageAutoCrop');
+        crop.checked = true;
+        crop.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_auto_crop')).toBe('true');
+
         const quality = document.getElementById('settingsImageQuality');
+        format.value = 'image/png+gray4';
+        format.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_format')).toBe('image/png+gray4');
+        expect(quality.disabled).toBe(true);
+        expect(grayscale.disabled).toBe(true);
+        expect(clamp.disabled).toBe(false);
+        expect(crop.disabled).toBe(false);
+
+        format.value = 'image/jpeg';
+        format.dispatchEvent(new Event('change'));
+        expect(quality.disabled).toBe(false);
+        expect(grayscale.disabled).toBe(false);
         const maxW = document.getElementById('settingsImageMaxWidth');
         const maxH = document.getElementById('settingsImageMaxHeight');
         quality.value = '40';

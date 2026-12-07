@@ -19,8 +19,8 @@ import { PORT_KEEP_ALIVE } from './MessageTypes.js';
 import { PluginManager } from './PluginManager.js';
 import { sanitizeFilename } from './TextUtils.js';
 import {
-    DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_SIZE_MB, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_WEBP,
-    normalizeImageDimension, normalizeImageQuality
+    DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_SIZE_MB, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_PNG_GRAY4,
+    IMAGE_FORMAT_WEBP, normalizeImageDimension, normalizeImageQuality
 } from './UserSettings.js';
 import { ExporterRegistry } from '../exporters/ExporterRegistry.js';
 import { extractSlug } from '../services/ServiceHosts.js';
@@ -35,23 +35,53 @@ const log = createLogger('DownloadManager');
  */
 const FB2_IMAGE_FIT = { maxWidth: 560, maxHeight: 740 };
 
-/** Форматы книг, требующие JPEG-изображений (WebP не поддерживается их спецификацией/читалками). */
-const JPEG_ONLY_FORMATS = new Set(['pdf', 'mobi', 'fb2', 'epub']);
+/** Форматы книг, в которых WebP не поддерживается (откат в JPEG). */
+const WEBP_UNSUPPORTED_FORMATS = new Set(['pdf', 'mobi', 'fb2', 'epub']);
+
+/** Форматы книг, в которых PNG не поддерживается (откат в JPEG). */
+const PNG_UNSUPPORTED_FORMATS = new Set(['pdf', 'mobi']);
 
 /** Качество сжатия изображений по умолчанию (доля 0..1). */
 const DEFAULT_QUALITY_RATIO = DEFAULT_IMAGE_QUALITY / 100;
 
 /**
+ * Подбирает допустимый формат изображений для выбранного формата книги
+ * с откатом в JPEG для несовместимых контейнеров.
+ * @param {?string} requested - Выбранный пользователем формат изображений.
+ * @param {string} bookFormat - Формат книги ('cbz', 'epub', 'fb2', 'pdf', 'mobi', …).
+ * @returns {string} Итоговый формат изображений.
+ */
+function resolveCompressionFormat(requested, bookFormat) {
+    const lowerBook = String(bookFormat).toLowerCase();
+    if (requested === IMAGE_FORMAT_WEBP) {
+        if (WEBP_UNSUPPORTED_FORMATS.has(lowerBook)) {
+            log.debug(`Format "${bookFormat}" requires JPEG images, falling back from WebP`);
+            return IMAGE_FORMAT_JPEG;
+        }
+        return IMAGE_FORMAT_WEBP;
+    }
+
+    if (requested === IMAGE_FORMAT_PNG_GRAY4) {
+        if (PNG_UNSUPPORTED_FORMATS.has(lowerBook)) {
+            log.debug(`Format "${bookFormat}" requires JPEG images, falling back from PNG 4-bit`);
+            return IMAGE_FORMAT_JPEG;
+        }
+        return IMAGE_FORMAT_PNG_GRAY4;
+    }
+    return IMAGE_FORMAT_JPEG;
+}
+
+/**
  * Вычисляет итоговые параметры обработки изображений для загрузки с учётом
  * формата книги, опции вписывания FB2, флага «без пережатия» и пользовательских
- * настроек конвертации (формат, качество, макс. разрешение, Ч/Б).
+ * настроек конвертации (формат, качество, макс. разрешение, Ч/Б, ClampBW, обрезка полей).
  * @param {string} format - Формат экспорта ('cbz', 'fb2', 'pdf', …).
  * @param {boolean} fitFb2Images - Вписывать изображения FB2 в страницу (Okular).
  * @param {boolean} skipCompression - Сохранять оригиналы с сервера без пережатия.
  * @param {?{format?: string, quality?: number, maxWidth?: number, maxHeight?: number,
- * grayscale?: boolean}} imageSettings - Пользовательские настройки обработки изображений.
+ * grayscale?: boolean, clampLevels?: boolean, autoCrop?: boolean}} imageSettings - Настройки изображений.
  * @returns {{imageFit: ?object, compressionFormat: string, compressionQuality: number,
- * grayscale: boolean}} Нормализованные параметры обработки изображений.
+ * grayscale: boolean, clampLevels: boolean, autoCrop: boolean}} Нормализованные параметры.
  */
 function resolveImageProcessing(format, fitFb2Images, skipCompression, imageSettings) {
     const fb2Fit = fitFb2Images && format === 'fb2';
@@ -60,7 +90,9 @@ function resolveImageProcessing(format, fitFb2Images, skipCompression, imageSett
             imageFit: fb2Fit ? FB2_IMAGE_FIT : null,
             compressionFormat: IMAGE_FORMAT_JPEG,
             compressionQuality: DEFAULT_QUALITY_RATIO,
-            grayscale: false
+            grayscale: false,
+            clampLevels: false,
+            autoCrop: false
         };
     }
 
@@ -80,17 +112,14 @@ function resolveImageProcessing(format, fitFb2Images, skipCompression, imageSett
         };
     }
 
-    let compressionFormat = imageSettings.format === IMAGE_FORMAT_WEBP ? IMAGE_FORMAT_WEBP : IMAGE_FORMAT_JPEG;
-    if (compressionFormat === IMAGE_FORMAT_WEBP && JPEG_ONLY_FORMATS.has(String(format).toLowerCase())) {
-        log.debug(`Format "${format}" requires JPEG images, falling back from WebP`);
-        compressionFormat = IMAGE_FORMAT_JPEG;
-    }
-
+    const compressionFormat = resolveCompressionFormat(imageSettings.format, format);
     return {
         imageFit,
         compressionFormat,
         compressionQuality: normalizeImageQuality(imageSettings.quality) / 100,
-        grayscale: !!imageSettings.grayscale
+        grayscale: !!imageSettings.grayscale || imageSettings.format === IMAGE_FORMAT_PNG_GRAY4,
+        clampLevels: !!imageSettings.clampLevels,
+        autoCrop: !!imageSettings.autoCrop
     };
 }
 
@@ -177,8 +206,8 @@ export class DownloadManager {
             maxSizeMB = DEFAULT_MAX_SIZE_MB, maxChapters = 0, splitPages = true, fitFb2Images = false,
             skipCompression = false, imageSettings = null } = options;
         const downloadId = this.generateId();
-        const { imageFit, compressionFormat, compressionQuality, grayscale } = resolveImageProcessing(
-            format, fitFb2Images, skipCompression, imageSettings);
+        const { imageFit, compressionFormat, compressionQuality, grayscale, clampLevels, autoCrop } =
+            resolveImageProcessing(format, fitFb2Images, skipCompression, imageSettings);
         const state = {
             id: downloadId,
             service: service.name,
@@ -193,6 +222,8 @@ export class DownloadManager {
             compressionFormat,
             compressionQuality,
             grayscale,
+            clampLevels,
+            autoCrop,
             status: 'initializing',
             progress: 0,
             controller,
@@ -206,7 +237,7 @@ export class DownloadManager {
             controller,
             settings: {
                 splitPages, imageFit, format, skipCompression,
-                compressionFormat, compressionQuality, grayscale
+                compressionFormat, compressionQuality, grayscale, clampLevels, autoCrop
             },
             onPageProgress: (done, total) => this.eventBus.emit('download:pages', { id: downloadId, done, total }),
             on429: () => this.updateStatus(downloadId, 'Ожидание разрешения от сервера...', state.progress)
@@ -710,7 +741,9 @@ export class DownloadManager {
                 ? { compressionFormat: downloadState.compressionFormat } : {}),
             ...(downloadState.compressionQuality != null && downloadState.compressionQuality !== DEFAULT_QUALITY_RATIO
                 ? { compressionQuality: downloadState.compressionQuality } : {}),
-            ...(downloadState.grayscale ? { grayscale: true } : {})
+            ...(downloadState.grayscale ? { grayscale: true } : {}),
+            ...(downloadState.clampLevels ? { clampLevels: true } : {}),
+            ...(downloadState.autoCrop ? { autoCrop: true } : {})
         });
         return {
             title: this._chapterTitle(chapter),

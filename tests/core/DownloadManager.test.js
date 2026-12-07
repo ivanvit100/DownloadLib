@@ -598,11 +598,12 @@ describe('DownloadManager', () => {
         });
     });
 
-    it('Forwards custom image settings (resolution, WebP, quality, grayscale) for CBZ and simple', async () => {
+    it('Forwards custom image settings (resolution, WebP, quality, grayscale, clampLevels, autoCrop) for CBZ', async () => {
         const dm = new DownloadManager();
         const fetchBlocks = vi.spyOn(serviceMock, 'fetchChapterBlocks');
         const imageSettings = {
-            format: 'image/webp', quality: 85, maxWidth: 1264, maxHeight: 1680, grayscale: true
+            format: 'image/webp', quality: 85, maxWidth: 1264, maxHeight: 1680,
+            grayscale: true, clampLevels: true, autoCrop: true
         };
         const ds = dm._createDownloadState({ slug: 'slug', format: 'cbz', imageSettings }, serviceMock);
         await dm._loadChapter(serviceMock, ds, createChapter('1', '1'));
@@ -613,8 +614,32 @@ describe('DownloadManager', () => {
             imageFit: { maxWidth: 1264, maxHeight: 1680, matchOrientation: true },
             compressionFormat: 'image/webp',
             compressionQuality: 0.85,
-            grayscale: true
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
         });
+    });
+
+    it.each(['cbz', 'epub', 'fb2', 'simple'])('Keeps 4-bit grayscale PNG for %s format and forces grayscale', (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/png+gray4', quality: 92, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/png+gray4');
+        expect(ds.grayscale).toBe(true);
+    });
+
+    it.each(['pdf', 'mobi'])('Falls back from 4-bit PNG to grayscale JPEG for %s format', (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/png+gray4', quality: 85, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/jpeg');
+        expect(ds.grayscale).toBe(true);
     });
 
     it.each(['pdf', 'mobi', 'fb2', 'epub'])('Falls back from WebP to JPEG for %s format', async (fmt) => {
@@ -774,7 +799,9 @@ describe('DownloadManager', () => {
             skipCompression: false,
             compressionFormat: 'image/jpeg',
             compressionQuality: 0.92,
-            grayscale: false
+            grayscale: false,
+            clampLevels: false,
+            autoCrop: false
         });
         expect(ds.ctx.controller).toBe(ds.controller);
         expect(ds.deferred).toBe(ds.ctx.deferred);

@@ -79,6 +79,21 @@ function toResponse(result) {
 }
 
 /**
+ * Отбирает активные необязательные параметры обработки изображений для
+ * передачи в processChapterContent, не засоряя объект опций флагами false/null.
+ * @param {object} opts - Параметры обработки изображений.
+ * @returns {object} Объект с заданными флагами и значениями.
+ */
+function pickImageProcessOpts(opts) {
+    const out = {};
+    for (const key of ['skipCompression', 'grayscale', 'clampLevels', 'autoCrop'])
+        if (opts[key]) out[key] = true;
+    if (opts.compressionFormat) out.compressionFormat = opts.compressionFormat;
+    if (opts.compressionQuality != null) out.compressionQuality = opts.compressionQuality;
+    return out;
+}
+
+/**
  * Базовый класс сервиса-парсера сайта: реализует общий контракт получения
  * метаданных, списка глав и содержимого главы через REST API cdnlibs.org-совместимых
  * сервисов. Все запросы выполняются во вкладке сервиса через один метод _request
@@ -273,10 +288,8 @@ export class BaseService {
      * imageFit?: ?object}} opts - Slug и id тайтла и параметры обработки изображений.
      * @returns {Promise<Array>} Блоки содержимого главы.
      */
-    async fetchChapterBlocks(chapter, {
-        slug, mangaId = null, splitLongImages = false, imageFit = null, skipCompression = false,
-        compressionFormat = null, compressionQuality = null, grayscale = false
-    }) {
+    async fetchChapterBlocks(chapter, opts) {
+        const { slug, mangaId = null, splitLongImages = false, imageFit = null } = opts;
         const raw = await this.getChapter(slug, chapter.number, chapter.volume || '1', chapter.branchId ?? null);
         const content = raw?.content || raw;
         const extracted = this.extractText ? this.extractText(content) : content;
@@ -288,10 +301,7 @@ export class BaseService {
             mangaId,
             splitLongImages,
             imageFit,
-            ...(skipCompression ? { skipCompression: true } : {}),
-            ...(compressionFormat ? { compressionFormat } : {}),
-            ...(compressionQuality != null ? { compressionQuality } : {}),
-            ...(grayscale ? { grayscale: true } : {})
+            ...pickImageProcessOpts(opts)
         });
     }
 

@@ -41,10 +41,14 @@ export class EPUBExporter extends BaseExporter {
         let navPoints = '';
         let imageCounter = 0;
 
+        let coverHref = null;
         if (coverBase64) {
+            const isPng = /^data:image\/png\b/i.test(coverBase64);
+            const coverMime = isPng ? 'image/png' : 'image/jpeg';
+            coverHref = isPng ? 'images/cover.png' : 'images/cover.jpg';
             const base64Data = coverBase64.includes(',') ? coverBase64.split(',')[1] : coverBase64;
-            zip.file('OEBPS/images/cover.jpg', base64Data, { base64: true });
-            manifest += '<item id="cover-image" href="images/cover.jpg" media-type="image/jpeg"/>\n';
+            zip.file(`OEBPS/${coverHref}`, base64Data, { base64: true });
+            manifest += `<item id="cover-image" href="${coverHref}" media-type="${coverMime}"/>\n`;
         }
 
         for (let i = 0; i < chapters.length; i++) {
@@ -72,7 +76,8 @@ export class EPUBExporter extends BaseExporter {
             const chapter = chapters[i];
             const filename = `chapter${i + 1}.xhtml`;
 
-            zip.file(`OEBPS/${filename}`, this.createChapterXHTML(chapter, coverBase64 && i === 0));
+            zip.file(`OEBPS/${filename}`,
+                this.createChapterXHTML(chapter, Boolean(coverHref && i === 0), coverHref || 'images/cover.jpg'));
 
             manifest += `<item id="chapter${i + 1}" href="${filename}" media-type="application/xhtml+xml"/>\n`;
             spine += `<itemref idref="chapter${i + 1}"/>\n`;
@@ -106,15 +111,29 @@ export class EPUBExporter extends BaseExporter {
     }
 
     /**
+     * Формирует HTML-разметку обложки для первой главы EPUB.
+     * @param {boolean} isImageOnlyChapter - true, если глава состоит только из изображений.
+     * @param {string} coverHref - Относительный путь к файлу обложки.
+     * @returns {string} HTML-фрагмент обложки.
+     */
+    _renderCoverXHTML(isImageOnlyChapter, coverHref) {
+        if (isImageOnlyChapter)
+            return `<div class="page"><img class="page-image" src="${coverHref}" alt="Cover"/></div>\n`;
+        return `<div style="text-align: center; margin: 20px 0;">\n` +
+            `<img src="${coverHref}" alt="Cover" style="max-width: 100%; height: auto;"/>\n</div>\n`;
+    }
+
+    /**
      * Строит XHTML-документ одной главы: заголовок, обложку (для первой главы)
      * и содержимое (текст и/или изображения страниц); для глав, состоящих
      * только из изображений, использует упрощённую разметку без отступов.
      * @param {object} chapter - Содержимое главы (title, content с block._epubImagePath
      * для изображений, проставленным на этапе export()).
      * @param {boolean} includeCover - Нужно ли включить в главу изображение обложки.
+     * @param {string} [coverHref='images/cover.jpg'] - Относительный путь к файлу обложки.
      * @returns {string} XHTML-содержимое главы.
      */
-    createChapterXHTML(chapter, includeCover) {
+    createChapterXHTML(chapter, includeCover, coverHref = 'images/cover.jpg') {
         const title = this.escapeXml(chapter.title);
         const blocks = Array.isArray(chapter.content) ? chapter.content : [];
         const hasTextBlocks = blocks.some(block =>
@@ -122,17 +141,7 @@ export class EPUBExporter extends BaseExporter {
         const hasImageBlocks = blocks.some(block => block && block.type === 'image' && block._epubImagePath);
         const isImageOnlyChapter = !hasTextBlocks && hasImageBlocks;
 
-        let body = '';
-
-        if (includeCover) {
-            if (isImageOnlyChapter)
-                body += '<div class="page"><img class="page-image" src="images/cover.jpg" alt="Cover"/></div>\n';
-            else {
-                body += '<div style="text-align: center; margin: 20px 0;">\n';
-                body += '<img src="images/cover.jpg" alt="Cover" style="max-width: 100%; height: auto;"/>\n';
-                body += '</div>\n';
-            }
-        }
+        let body = includeCover ? this._renderCoverXHTML(isImageOnlyChapter, coverHref) : '';
 
         if (blocks.length) {
             for (const block of blocks) {

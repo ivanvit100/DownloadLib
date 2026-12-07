@@ -268,7 +268,9 @@ describe('PopupController', () => {
             manga_parser_image_quality: '85',
             manga_parser_image_max_width: '1264',
             manga_parser_image_max_height: '1680',
-            manga_parser_image_grayscale: 'true'
+            manga_parser_image_grayscale: 'true',
+            manga_parser_image_clamp_levels: 'true',
+            manga_parser_image_auto_crop: 'true'
         };
         global.localStorage.getItem = vi.fn((key) => stored[key] ?? null);
         controller.currentSlug = 'slug';
@@ -282,7 +284,9 @@ describe('PopupController', () => {
                     quality: 85,
                     maxWidth: 1264,
                     maxHeight: 1680,
-                    grayscale: true
+                    grayscale: true,
+                    clampLevels: true,
+                    autoCrop: true
                 }
             })
         );
