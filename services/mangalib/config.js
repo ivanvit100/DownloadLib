@@ -4,18 +4,18 @@ export const mangalibConfig = {
     apiHosts: ['api.imglib.info'],
     imagesDomain: 'https://img3.cdnlibs.org',
     imageServers: {
-        compression: {
-            domain: 'https://img3.cdnlibs.org',
-            label: 'JPEG (img3.cdnlibs.org)',
-            compress: true
-        },
         avif: {
             domain: 'https://img2.imglib.info',
-            label: 'AVIF (img2.imglib.info)',
+            label: 'AVIF — Первый (img2.imglib.info)',
+            compress: true
+        },
+        compression: {
+            domain: 'https://img3.cdnlibs.org',
+            label: 'JPEG — Сжатия (img3.cdnlibs.org)',
             compress: true
         }
     },
-    defaultImageServer: 'compression',
+    defaultImageServer: 'avif',
     siteId: '1',
 
     fields: [

@@ -26,14 +26,14 @@
  *   "baseUrl": "https://api.cdnlibs.org",
  *   "imagesDomain": "https://img3h.hentaicdn.org",
  *   "imageServers": {
- *     "compression": {
- *       "domain": "https://img3h.hentaicdn.org",
- *       "label": "JPEG (img3h.hentaicdn.org)",
- *       "compress": true
- *     },
  *     "avif": {
  *       "domain": "https://img2h.hentaicdn.org",
- *       "label": "AVIF (img2h.hentaicdn.org)",
+ *       "label": "AVIF — Первый (img2h.hentaicdn.org)",
+ *       "compress": true
+ *     },
+ *     "compression": {
+ *       "domain": "https://img3h.hentaicdn.org",
+ *       "label": "JPEG — Сжатия (img3h.hentaicdn.org)",
  *       "compress": true
  *     }
  *   },
