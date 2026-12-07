@@ -162,7 +162,7 @@ export class CdnLibsService extends BaseService {
      */
     _processFetchedPage({ response, server }, {
         compressionFormat = 'image/jpeg', compressionQuality = 0.92, imageFit = null,
-        splitLongImages = false, skipCompression = false
+        splitLongImages = false, skipCompression = false, grayscale = false
     }) {
         const contentType = response.contentType || 'image/jpeg';
         const bypassCompression = server.compress === false || (skipCompression && !imageFit);
@@ -174,6 +174,7 @@ export class CdnLibsService extends BaseService {
             format: compressionFormat,
             quality: compressionQuality,
             ...imageFit,
+            ...(grayscale ? { grayscale: true } : {}),
             ...(split ? { splitAspect: PAGE_ASPECT, maxPartHeight: this.config.maxImageHeight || Infinity } : {})
         });
     }
@@ -265,7 +266,8 @@ export class CdnLibsService extends BaseService {
             compressionQuality: opts.compressionQuality || 0.92,
             imageFit: opts.imageFit || null,
             splitLongImages: opts.splitLongImages !== false,
-            skipCompression: !!opts.skipCompression
+            skipCompression: !!opts.skipCompression,
+            grayscale: !!opts.grayscale
         };
 
         const cache = new Map();

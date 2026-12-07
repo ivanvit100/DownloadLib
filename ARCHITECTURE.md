@@ -406,10 +406,10 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 #### `core/UserSettings.js`
 
-Настройки страниц расширения в одном месте: ключи `localStorage` (`FORMAT_STORAGE_KEY`, `SPLIT_PAGES_KEY`, `PART_LIMIT_MODE_KEY`, `MAX_SIZE_KEY`, `MAX_CHAPTERS_KEY`, `RANGE_MODE_KEY`, `FIT_FB2_IMAGES_KEY`, `SKIP_COMPRESSION_KEY`), значения режимов (`PART_LIMIT_SIZE`/`PART_LIMIT_CHAPTERS`, `RANGE_MODE_CHAPTERS`/`RANGE_MODE_VOLUMES`) и значения по умолчанию (`DEFAULT_MAX_SIZE_MB` — 200, `DEFAULT_MAX_CHAPTERS` — 50).
+Настройки страниц расширения в одном месте: ключи `localStorage` (`FORMAT_STORAGE_KEY`, `SPLIT_PAGES_KEY`, `PART_LIMIT_MODE_KEY`, `MAX_SIZE_KEY`, `MAX_CHAPTERS_KEY`, `RANGE_MODE_KEY`, `FIT_FB2_IMAGES_KEY`, `SKIP_COMPRESSION_KEY`, `IMAGE_FORMAT_KEY`, `IMAGE_QUALITY_KEY`, `IMAGE_MAX_WIDTH_KEY`, `IMAGE_MAX_HEIGHT_KEY`, `IMAGE_GRAYSCALE_KEY`), значения режимов (`PART_LIMIT_SIZE`/`PART_LIMIT_CHAPTERS`, `RANGE_MODE_CHAPTERS`/`RANGE_MODE_VOLUMES`, `IMAGE_FORMAT_JPEG`/`IMAGE_FORMAT_WEBP`) и значения по умолчанию (`DEFAULT_MAX_SIZE_MB` — 200, `DEFAULT_MAX_CHAPTERS` — 50, `DEFAULT_IMAGE_QUALITY` — 92).
 - `settingsStorage` — общий экземпляр `SafeStorage`. Через него читают и пишут настройки `PopupController`, `SettingsController`, `ChapterController`, а также `RateLimitClient` (прежний ключ лимита) и `CdnLibsService` (выбранный сервер изображений через `imageServerStorageKey`).
 - `readPartLimit()` → `{maxSizeMB, maxChapters}`: в режиме по числу глав `maxChapters` — сохранённое число (по умолчанию 50), иначе 0, и часть ограничивается только размером.
-- `readPartLimitMode()`, `readRangeMode()`, `readSkipCompression()` — сохранённые режимы и флаг отключения повторного сжатия картинок; неизвестное значение считается режимом по умолчанию.
+- `readPartLimitMode()`, `readRangeMode()`, `readSkipCompression()`, `readImageSettings()` — сохранённые режимы, флаг отключения повторного сжатия и параметры перекодирования изображений (`normalizeImageQuality`: 50..100, `normalizeImageDimension`: 0 или 100..10000); неизвестное значение считается режимом по умолчанию.
 
 #### `core/Diagnostics.js`
 
@@ -548,7 +548,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 #### `core/ImageCompressor.js`
 
-`ImageCompressor.process(base64, contentType, {maxWidth, maxHeight, splitAspect, maxPartHeight, format, quality})` → массив частей `{base64, contentType}`. Изображение декодируется один раз (`createImageBitmap`). При нарезке оно делится по высоте на равные части не выше `min(ширина × splitAspect, maxPartHeight)` (длинная страница режется, если превышает этот предел больше чем на 10%). Каждая часть вписывается в габариты без увеличения, рисуется на `OffscreenCanvas` и кодируется один раз (`convertToBlob`). `document` не нужен, кодирование не блокирует главный поток. Если изображение не декодируется, возвращается исходное. `PAGE_ASPECT` — соотношение сторон A4 для нарезки.
+`ImageCompressor.process(base64, contentType, {maxWidth, maxHeight, splitAspect, maxPartHeight, format, quality, grayscale, matchOrientation})` → массив частей `{base64, contentType}`. Изображение декодируется один раз (`createImageBitmap`). При нарезке оно делится по высоте на равные части не выше `min(ширина × splitAspect, maxPartHeight)` (длинная страница режется, если превышает этот предел больше чем на 10%). Каждая часть вписывается в габариты без увеличения (при `matchOrientation: true` для целой неразрезанной страницы ориентация рамки подстраивается под разворот), при `grayscale: true` обесцвечивается (`ctx.filter = 'grayscale(100%)'`), рисуется на `OffscreenCanvas` и кодируется один раз (`convertToBlob`). `document` не нужен, кодирование не блокирует главный поток. Если изображение не декодируется, возвращается исходное. `PAGE_ASPECT` — соотношение сторон A4 для нарезки.
 
 `ImageCompressor.compress(base64, contentType, options)` — прежняя подпись и форма результата (одно изображение без нарезки), обёртка над `process`.
 
@@ -768,7 +768,8 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 - режим ограничения части файла: по размеру или по числу глав (`localStorage['manga_parser_part_limit_mode']`, `size`/`chapters`, по умолчанию `size`). Видно только поле выбранного режима, кнопка «Применить» сохраняет оба значения;
 - максимальный размер части файла, МБ (`localStorage['manga_parser_max_size_mb']`, по умолчанию 200);
 - максимальное число глав в части файла (`localStorage['manga_parser_max_chapters']`, по умолчанию 50);
-- отключение повторного сжатия картинок (`localStorage['manga_parser_skip_compression']`);
+- отключение повторного сжатия картинок (`localStorage['manga_parser_skip_compression']`, при включении блокирует поля перекодирования);
+- обработка изображений: формат сжатия (`JPEG` / `WebP` для CBZ и ZIP, автооткат на JPEG для PDF/MOBI/FB2/EPUB), качество (`50–100%`, по умолчанию `92%`), максимальное разрешение (`Ш × В`, пусто — исходный размер) и Ч/Б (`grayscale`);
 - вписывание изображений FB2 (`localStorage['manga_parser_fit_fb2_images']`);
 - выбор сервера изображений для каждого сервиса, в конфиге которого больше одного сервера (`imageServers` → `localStorage['<name>_image_server']`);
 - режим выбора диапазона: главы или тома (`localStorage['manga_parser_range_mode']`);

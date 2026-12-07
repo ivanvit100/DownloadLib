@@ -137,6 +137,57 @@ describe('ImageCompressor.process', () => {
         vi.stubGlobal('document', undefined);
         await expect(ImageCompressor.process(btoa('raw'), 'image/png')).resolves.toHaveLength(1);
     });
+
+    it('Applies a grayscale filter only when grayscale is enabled', async () => {
+        stubCanvas();
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg');
+        expect(canvases[0].ctx.filter).toBeUndefined();
+
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg', { grayscale: true });
+        expect(canvases[1].ctx.filter).toBe('grayscale(100%)');
+    });
+
+    it('Rotates the bounding box for landscape spreads when matchOrientation is enabled', async () => {
+        stubCanvas({ width: 4000, height: 2800 });
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg', {
+            maxWidth: 1264, maxHeight: 1680, matchOrientation: true
+        });
+        expect([canvases[0].width, canvases[0].height]).toEqual([1680, 1176]);
+
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg', {
+            maxWidth: 1264, maxHeight: 1680, matchOrientation: false
+        });
+        expect([canvases[1].width, canvases[1].height]).toEqual([1264, 885]);
+    });
+
+    it('Keeps portrait pages, square bounds and single-axis limits unrotated with matchOrientation', async () => {
+        stubCanvas({ width: 2000, height: 2800 });
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg', {
+            maxWidth: 1264, maxHeight: 1680, matchOrientation: true
+        });
+        expect([canvases[0].width, canvases[0].height]).toEqual([1200, 1680]);
+
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg', {
+            maxWidth: 1264, matchOrientation: true
+        });
+        expect([canvases[1].width, canvases[1].height]).toEqual([1264, 1770]);
+
+        stubCanvas({ width: 2000, height: 2000 });
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg', {
+            maxWidth: 1264, maxHeight: 1680, matchOrientation: true
+        });
+        expect([canvases[0].width, canvases[0].height]).toEqual([1264, 1264]);
+    });
+
+    it('Does not rotate the bounding box for slices of a split long webtoon', async () => {
+        stubCanvas({ width: 2000, height: 8000 });
+        await ImageCompressor.process(btoa('raw'), 'image/jpeg', {
+            splitAspect: PAGE_ASPECT, maxPartHeight: 1800,
+            maxWidth: 1264, maxHeight: 1680, matchOrientation: true
+        });
+        expect(canvases).toHaveLength(5);
+        expect(canvases.every(c => c.width === 1264 && c.height === 1011)).toBe(true);
+    });
 });
 
 describe('ImageCompressor.compress', () => {
@@ -158,5 +209,16 @@ describe('ImageCompressor.compress', () => {
     it('Returns the original image when it cannot be decoded', async () => {
         stubCanvas({ decodeFails: true });
         await expect(ImageCompressor.compress('b3JpZw==', 'image/png')).resolves.toEqual({ base64: 'b3JpZw==', contentType: 'image/png' });
+    });
+
+    it('Forwards grayscale and matchOrientation options', async () => {
+        stubCanvas({ width: 4000, height: 2800 });
+        const result = await ImageCompressor.compress(btoa('raw'), 'image/jpeg', {
+            format: 'image/webp', quality: 0.85, maxWidth: 1264, maxHeight: 1680,
+            grayscale: true, matchOrientation: true
+        });
+        expect(result.contentType).toBe('image/webp');
+        expect(decode(result.base64)).toBe('1680x1176@0.85');
+        expect(canvases[0].ctx.filter).toBe('grayscale(100%)');
     });
 });

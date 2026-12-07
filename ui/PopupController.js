@@ -21,7 +21,8 @@ import { DEFAULT_RATE_LIMIT } from '../core/RateLimiter.js';
 import { RateLimitClient } from '../core/RateLimitClient.js';
 import { fetchViaTab, setServiceTab } from '../core/TabNetwork.js';
 import {
-    FIT_FB2_IMAGES_KEY, FORMAT_STORAGE_KEY, readPartLimit, readSkipCompression, settingsStorage, SPLIT_PAGES_KEY
+    FIT_FB2_IMAGES_KEY, FORMAT_STORAGE_KEY, readImageSettings, readPartLimit, readSkipCompression,
+    settingsStorage, SPLIT_PAGES_KEY
 } from '../core/UserSettings.js';
 import { ExporterRegistry } from '../exporters/ExporterRegistry.js';
 import { extractSlug } from '../services/ServiceHosts.js';
@@ -870,6 +871,7 @@ export class PopupController {
             const splitPages = splitPagesEl ? splitPagesEl.checked : false;
             const fitFb2Images = settingsStorage.get(FIT_FB2_IMAGES_KEY) === 'true';
             const skipCompression = readSkipCompression();
+            const imageSettings = readImageSettings();
 
             await this.downloadManager.startDownload({
                 slug: this.currentSlug,
@@ -883,6 +885,7 @@ export class PopupController {
                 splitPages,
                 fitFb2Images,
                 skipCompression,
+                imageSettings,
                 authToken: this.authToken,
                 controller: this.controller
             });

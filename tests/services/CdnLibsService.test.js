@@ -122,9 +122,11 @@ describe('CdnLibsService.loadPage', () => {
         expect(parts).toEqual([{ base64: 'RAW:image/webp', contentType: 'image/webp' }]);
     });
 
-    it('Passes the image fit of the download', async () => {
-        await service().loadPage('/a.png', { imageFit: { maxWidth: 560, maxHeight: 740 } });
-        expect(ImageCompressor.process.mock.calls[0][2]).toMatchObject({ maxWidth: 560, maxHeight: 740 });
+    it('Passes the image fit and grayscale option of the download', async () => {
+        await service().loadPage('/a.png', { imageFit: { maxWidth: 560, maxHeight: 740 }, grayscale: true });
+        expect(ImageCompressor.process.mock.calls[0][2]).toMatchObject({
+            maxWidth: 560, maxHeight: 740, grayscale: true
+        });
     });
 
     it('Splits long pages only when both the config and the download allow it', async () => {

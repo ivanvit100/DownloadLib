@@ -559,14 +559,25 @@ describe('BaseService.fetchChapterBlocks', () => {
         expect(result.opts).toMatchObject({ mangaId: null, splitLongImages: false, imageFit: null });
     });
 
-    it('Forwards skipCompression to processChapterContent when enabled', async () => {
+    it('Forwards skipCompression and image conversion options to processChapterContent when provided', async () => {
         class Service extends BaseService {
             fetchChapter = vi.fn(async () => ({ data: { pages: ['p1'] } }));
             processChapterContent = vi.fn(async (_extracted, _status, opts) => opts);
         }
         const svc = new Service(config);
-        const opts = await svc.fetchChapterBlocks({ number: '1', volume: '1' }, { slug: 's', skipCompression: true });
-        expect(opts.skipCompression).toBe(true);
+        const opts = await svc.fetchChapterBlocks({ number: '1', volume: '1' }, {
+            slug: 's',
+            skipCompression: true,
+            compressionFormat: 'image/webp',
+            compressionQuality: 0.85,
+            grayscale: true
+        });
+        expect(opts).toMatchObject({
+            skipCompression: true,
+            compressionFormat: 'image/webp',
+            compressionQuality: 0.85,
+            grayscale: true
+        });
     });
 });
 

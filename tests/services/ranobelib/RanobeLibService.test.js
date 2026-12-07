@@ -967,9 +967,17 @@ describe('RanobeLibService', () => {
         const fitResult = await svc.processChapterContent(
             [{ type: 'image', src: 'img.png' }],
             {},
-            { chapterMeta: { id: 1, manga_id: 2 }, skipCompression: true, imageFit: { maxWidth: 560, maxHeight: 740 } }
+            {
+                chapterMeta: { id: 1, manga_id: 2 },
+                skipCompression: true,
+                imageFit: { maxWidth: 560, maxHeight: 740 },
+                grayscale: true
+            }
         );
         expect(compress).toHaveBeenCalledTimes(1);
+        expect(compress).toHaveBeenCalledWith('raw', 'image/png', expect.objectContaining({
+            maxWidth: 560, maxHeight: 740, grayscale: true
+        }));
         expect(fitResult).toEqual([{ type: 'image', data: { base64: 'compressed', contentType: 'image/jpeg' } }]);
 
         delete global.browser;

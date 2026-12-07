@@ -274,7 +274,8 @@ export class BaseService {
      * @returns {Promise<Array>} Блоки содержимого главы.
      */
     async fetchChapterBlocks(chapter, {
-        slug, mangaId = null, splitLongImages = false, imageFit = null, skipCompression = false
+        slug, mangaId = null, splitLongImages = false, imageFit = null, skipCompression = false,
+        compressionFormat = null, compressionQuality = null, grayscale = false
     }) {
         const raw = await this.getChapter(slug, chapter.number, chapter.volume || '1', chapter.branchId ?? null);
         const content = raw?.content || raw;
@@ -287,7 +288,10 @@ export class BaseService {
             mangaId,
             splitLongImages,
             imageFit,
-            ...(skipCompression ? { skipCompression: true } : {})
+            ...(skipCompression ? { skipCompression: true } : {}),
+            ...(compressionFormat ? { compressionFormat } : {}),
+            ...(compressionQuality != null ? { compressionQuality } : {}),
+            ...(grayscale ? { grayscale: true } : {})
         });
     }
 
