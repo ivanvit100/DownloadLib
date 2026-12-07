@@ -126,7 +126,7 @@ DownloadLib/
 │   └── PluginManager.js     # Управление пользовательскими плагинами (сервисы и экспортёры)
 ├── ui/                      # UI-контроллеры попапа; DomUtils.js — $el, setDisplay, createEl (данные сайта только текстом)
 ├── templates/               # HTML-фрагменты (подгружаются динамически)
-├── exporters/               # Экспортёры форматов (FB2, EPUB, MOBI, PDF, TXT, JPEG); BuiltinExporters.js регистрирует встроенные
+├── exporters/               # Экспортёры форматов (FB2, EPUB, MOBI, PDF, CBZ, TXT, JPEG); BuiltinExporters.js регистрирует встроенные
 ├── services/                # Адаптеры сайтов (MangaLib, RanobeLib; CdnLibsService — общая база MangaLib и сервисных плагинов;
 │                            #   ServiceHosts.js — домены из конфигов; BuiltinServices.js регистрирует встроенные)
 ├── css/                     # Стили интерфейса
