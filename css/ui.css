@@ -613,7 +613,7 @@ input[type="number"] {
     gap: 8px;
 }
 .settings-select {
-    max-width: 185px;
+    max-width: 215px;
     padding: 6px 8px;
     font-size: 13px;
     background: #252527;
