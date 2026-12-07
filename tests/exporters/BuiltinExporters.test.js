@@ -12,7 +12,7 @@ describe('exporters/index', () => {
             { value: 'epub', label: 'EPUB' },
             { value: 'mobi', label: 'MOBI' },
             { value: 'pdf', label: 'PDF' },
-            { value: 'cbz', label: 'CBZ' },
+            { value: 'cbz', label: 'CBZ', imagesOnly: true },
             { value: 'simple', label: 'TXT/JPEG' }
         ]);
     });
