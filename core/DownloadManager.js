@@ -572,7 +572,7 @@ export class DownloadManager {
             log.warn('Failed to load cover:', result.error);
             return '';
         } catch (e) {
-            log.warn('Failed to load cover:', e);
+            if (!e?.aborted) log.warn('Failed to load cover:', e);
             return '';
         }
     }
@@ -647,28 +647,42 @@ export class DownloadManager {
      * @param {?string|Promise<string>} coverBase64 - Обложка (или промис её фоновой загрузки),
      * либо null для отложенной загрузки запасной обложки при работе с обложками томов.
      * @param {?object} [service=null] - Экземпляр сервиса для загрузки обложек томов.
-     * @returns {{enqueue: function(object[], *, number, number): void, done: function(): Promise<void>}}
-     * Очередь сохранения: enqueue(пакет, том, номер части, прогресс) и done() — ожидание всех
-     * сохранений, отклоняется первой ошибкой сохранения.
+     * @returns {{prefetch: function(*): void, enqueue: function(object[], *, number, number): void,
+     * done: function(): Promise<void>}}
+     * Очередь сохранения: prefetch(том) — ранний запуск фоновой загрузки обложки тома,
+     * enqueue(пакет, том, номер части, прогресс) и done() — ожидание всех сохранений,
+     * отклоняется первой ошибкой сохранения.
      */
     _createBatchSaver(downloadState, exporter, manga, coverBase64, service = null) {
         let chain = Promise.resolve();
+        let fallbackPromise = coverBase64 === null ? null : Promise.resolve(coverBase64 || '');
         let fallbackCover = null;
         let failure = null;
-        const volumeCoverCache = new Map();
+        const volumeCoverLoads = new Map();
         const coverOpts = this._coverCompressOptions(downloadState);
+        const isStopped = () => !!(downloadState.controller?.shouldStop() || downloadState.ctx?.interrupted);
 
         /**
-         * Дожидается фоновой (или отложенной) загрузки общей обложки тайтла
+         * Запускает фоновую загрузку общей обложки тайтла, если она ещё не запущена.
+         * @returns {Promise<string>} Промис загрузки общей обложки.
+         */
+        const startFallbackCover = () => {
+            if (!fallbackPromise) {
+                fallbackPromise = service && !isStopped()
+                    ? this._fetchCoverBase64(service, manga.cover, coverOpts)
+                    : Promise.resolve('');
+            }
+            return fallbackPromise;
+        };
+
+        /**
+         * Дожидается фоновой загрузки общей обложки тайтла
          * (не дольше backgroundAttemptTimeoutMs).
          * @returns {Promise<string>} Обложка, либо пустая строка, если она так и не загрузилась.
          */
         const resolveFallbackCover = async () => {
             if (fallbackCover !== null) return fallbackCover;
-            const pending = coverBase64 === null && service
-                ? this._fetchCoverBase64(service, manga.cover, coverOpts)
-                : Promise.resolve(coverBase64 || '');
-            const outcome = await waitWithDeadline(pending,
+            const outcome = await waitWithDeadline(startFallbackCover(),
                 DEFERRED_SETTINGS.backgroundAttemptTimeoutMs, this._heldBack(downloadState));
             if (!outcome.done) log.warn('Cover is still not loaded, saving without it');
             fallbackCover = outcome.done ? outcome.value : '';
@@ -677,9 +691,28 @@ export class DownloadManager {
         };
 
         /**
-         * Возвращает обложку для указанного тома: при наличии карты обложек томов
-         * загружает и кэширует обложку этого тома, а при её отсутствии или ошибке
-         * загрузки откатывается к общей обложке тайтла.
+         * Заранее запускает фоновую загрузку обложки для тома при входе в него,
+         * чтобы к моменту сохранения (в том числе при досрочной остановке)
+         * обложка уже была готова.
+         * @param {*} volume - Номер тома.
+         * @returns {void}
+         */
+        const prefetch = (volume) => {
+            if (!service || isStopped()) return;
+            const key = normalizeVolumeKey(volume);
+            const volumeUrl = downloadState.volumeCovers?.get(key);
+            if (!volumeUrl) {
+                startFallbackCover();
+                return;
+            }
+            if (!volumeCoverLoads.has(key))
+                volumeCoverLoads.set(key, this._fetchCoverBase64(service, volumeUrl, coverOpts));
+        };
+
+        /**
+         * Возвращает обложку для указанного тома: дожидается фоновой загрузки
+         * обложки этого тома и кэширует результат, а при её отсутствии или ошибке
+         * откатывается к общей обложке тайтла.
          * @param {*} volume - Номер тома.
          * @returns {Promise<string>} data-URL обложки или пустая строка.
          */
@@ -687,24 +720,27 @@ export class DownloadManager {
             const key = normalizeVolumeKey(volume);
             const volumeUrl = downloadState.volumeCovers?.get(key);
             if (!volumeUrl || !service) return resolveFallbackCover();
-            if (volumeCoverCache.has(key)) return volumeCoverCache.get(key);
 
-            const outcome = await waitWithDeadline(
-                this._fetchCoverBase64(service, volumeUrl, coverOpts),
+            if (!volumeCoverLoads.has(key)) {
+                if (isStopped()) return '';
+                volumeCoverLoads.set(key, this._fetchCoverBase64(service, volumeUrl, coverOpts));
+            }
+            const outcome = await waitWithDeadline(volumeCoverLoads.get(key),
                 DEFERRED_SETTINGS.backgroundAttemptTimeoutMs, this._heldBack(downloadState));
             const value = outcome.done ? outcome.value : '';
             if (value) {
-                volumeCoverCache.set(key, value);
                 if (!downloadState.coverBase64) downloadState.coverBase64 = value;
                 return value;
             }
+            if (isStopped()) return '';
             log.warn(`Failed to load cover for volume ${volume}, falling back to default cover`);
             const fallback = await resolveFallbackCover();
-            volumeCoverCache.set(key, fallback);
+            volumeCoverLoads.set(key, Promise.resolve(fallback));
             return fallback;
         };
 
         return {
+            prefetch,
             enqueue: (batch, volume, partIndex, progress) => {
                 const suffix = this._buildVolumeSuffix(volume, partIndex);
                 chain = chain.then(async () => {
@@ -786,6 +822,7 @@ export class DownloadManager {
             await downloadState.controller.waitIfPaused();
             if (downloadState.controller.shouldStop()) break;
 
+            saver.prefetch(chapterVolume);
             downloadState.currentChapterIndex = i;
             this.updateStatus(downloadId, this._withPendingInfo(downloadState,
                 `Глава ${i + 1}/${chapters.length}: ${chapter.name || chapter.number}`), progress);
@@ -907,7 +944,7 @@ export class DownloadManager {
         try {
             return await this._loadChapterOrDefer(service, downloadState, chapter);
         } catch (error) {
-            log.error(`Failed to download chapter ${chapter.number}:`, error);
+            if (!error?.aborted) log.error(`Failed to download chapter ${chapter.number}:`, error);
             return this._errorChapter(chapter, error);
         }
     }
