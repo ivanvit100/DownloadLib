@@ -655,4 +655,36 @@ describe('DownloadButton', () => {
             delete document.readyState;
         }
     });
+
+    it('Falls back from CBZ to FB2 on RanobeLib /book/ pages and keeps CBZ on /manga/ pages', async () => {
+        vi.resetModules();
+        window.history.pushState({}, '', '/ru/book/94231--rezero');
+        document.body.innerHTML = titlePage();
+
+        let onChangedListener;
+        global.browser = {
+            storage: {
+                local: { get: vi.fn().mockResolvedValue({ manga_parser_selected_format: 'cbz' }) },
+                onChanged: { addListener: vi.fn(cb => { onChangedListener = cb; }) }
+            },
+            runtime: { sendMessage: vi.fn() }
+        };
+        global.MutationObserver = class {
+            constructor() {}
+            observe() {}
+            disconnect() {}
+        };
+
+        await import('../../content/DownloadButton.js');
+        await Promise.resolve();
+
+        const label = document.querySelector('.dl-format-label');
+        expect(label.textContent).toBe('FB2');
+
+        onChangedListener({ manga_parser_selected_format: { newValue: 'epub' } }, 'local');
+        expect(label.textContent).toBe('EPUB');
+
+        onChangedListener({ manga_parser_selected_format: { newValue: 'cbz' } }, 'local');
+        expect(label.textContent).toBe('FB2');
+    });
 });

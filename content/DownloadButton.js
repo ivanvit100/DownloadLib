@@ -13,10 +13,23 @@
     const DOWNLOAD_BTN_CLASS = 'dl-ext-download-btn';
     const READ_BTN_SELECTOR = '.page > .container > * > a.btn.is-filled.variant-primary';
     const TITLE_PATH_PATTERN = /^\/[^/]+\/(?:manga|book)\/[^/]+\/?$/;
+    const BOOK_PATH_PATTERN = /^\/[^/]+\/book\//;
     const FORMAT_STORAGE_KEY = 'manga_parser_selected_format';
+    const IMAGES_ONLY_FORMATS = new Set(['cbz']);
     const QUEUED_LABEL_MS = 2500;
     const queuedTimers = new WeakMap();
     const _dlApi = globalThis.browser ?? globalThis.chrome ?? null;
+
+    /**
+     * Возвращает подходящий для текущей страницы формат: на страницах ранобэ
+     * (`/book/`) форматы только для изображений (например, CBZ) откатываются к FB2.
+     * @param {?string} rawFormat - Формат из хранилища.
+     * @returns {string} Ключ формата в нижнем регистре.
+     */
+    function resolveFormat(rawFormat) {
+        const format = (rawFormat || 'fb2').toLowerCase();
+        return BOOK_PATH_PATTERN.test(location.pathname) && IMAGES_ONLY_FORMATS.has(format) ? 'fb2' : format;
+    }
 
     /**
      * Проверяет, открыта ли страница тайтла: путь вида /{язык}/manga/{slug}
@@ -85,7 +98,7 @@
                 _dlApi.storage.local.get([FORMAT_STORAGE_KEY]).then(result => {
                     const label = btn.querySelector('.dl-format-label');
                     /* istanbul ignore else */
-                    if (label) label.textContent = (result[FORMAT_STORAGE_KEY] || 'fb2').toUpperCase();
+                    if (label) label.textContent = resolveFormat(result[FORMAT_STORAGE_KEY]).toUpperCase();
                 }).catch(() => {});
             }
 
@@ -127,7 +140,7 @@
          */
         _dlApi.storage.onChanged.addListener((changes, area) => {
             if (area !== 'local' || !changes[FORMAT_STORAGE_KEY]) return;
-            const newFormat = (changes[FORMAT_STORAGE_KEY].newValue || 'fb2').toUpperCase();
+            const newFormat = resolveFormat(changes[FORMAT_STORAGE_KEY].newValue).toUpperCase();
             document.querySelectorAll('.dl-format-label').forEach(label => { label.textContent = newFormat; });
         });
     }

@@ -18,7 +18,7 @@ export class ExporterRegistry {
      * Регистрирует класс экспортёра под указанным ключом формата.
      * @param {string} format - Ключ формата (регистр не важен).
      * @param {function} ExporterClass - Класс экспортёра (наследник BaseExporter).
-     * @param {{label?: string}} [meta] - Метаданные формата для UI.
+     * @param {{label?: string, imagesOnly?: boolean}} [meta] - Метаданные формата для UI.
      * @returns {void}
      */
     static register(format, ExporterClass, meta = {}) {
@@ -47,12 +47,13 @@ export class ExporterRegistry {
 
     /**
      * Возвращает список зарегистрированных форматов в виде опций для UI-селектора.
-     * @returns {{value: string, label: string}[]} Список опций формата.
+     * @returns {{value: string, label: string, imagesOnly?: boolean}[]} Список опций формата.
      */
     static getFormats() {
         return Object.entries(ExporterRegistry.#registry).map(([value, { meta }]) => ({
             value,
-            label: meta.label || value.toUpperCase()
+            label: meta.label || value.toUpperCase(),
+            ...(meta.imagesOnly ? { imagesOnly: true } : {})
         }));
     }
 

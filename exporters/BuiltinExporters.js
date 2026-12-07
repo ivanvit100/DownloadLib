@@ -19,7 +19,7 @@ ExporterRegistry.register('fb2', FB2Exporter, { label: 'FB2' });
 ExporterRegistry.register('epub', EPUBExporter, { label: 'EPUB' });
 ExporterRegistry.register('mobi', MOBIExporter, { label: 'MOBI' });
 ExporterRegistry.register('pdf', PDFExporter, { label: 'PDF' });
-ExporterRegistry.register('cbz', CBZExporter, { label: 'CBZ' });
+ExporterRegistry.register('cbz', CBZExporter, { label: 'CBZ', imagesOnly: true });
 ExporterRegistry.register('simple', SimpleExporter, { label: 'TXT/JPEG' });
 
 export { ExporterRegistry };
