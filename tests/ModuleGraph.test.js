@@ -70,7 +70,7 @@ describe('ES module graph', () => {
         expect(typeof PopupController).toBe('function');
         expect(typeof PluginManager.loadAll).toBe('function');
         expect([...serviceRegistry.services.keys()]).toEqual(['mangalib', 'ranobelib']);
-        expect(ExporterRegistry.getSupportedFormats()).toEqual(['fb2', 'epub', 'mobi', 'pdf', 'simple']);
+        expect(ExporterRegistry.getSupportedFormats()).toEqual(['fb2', 'epub', 'mobi', 'pdf', 'cbz', 'simple']);
         expect(Object.keys(pluginApi)).toEqual(SUPPORTED_PLUGIN_GLOBALS);
         expect(globalThis.serviceRegistry).toBe(serviceRegistry);
         expect(globalThis.ExporterRegistry).toBe(ExporterRegistry);

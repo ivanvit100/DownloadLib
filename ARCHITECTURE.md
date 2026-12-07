@@ -74,7 +74,7 @@ background/               фон: точка входа, маршрутизац�
 content/                  content scripts на сайтах сервисов: кнопка «Скачать», чистка рекламы
 core/                     ядро: сеть, лимиты, авторизация, движок загрузки, плагины, утилиты
 services/                 сервисы-источники: реестр, базовые классы, mangalib/, ranobelib/
-exporters/                форматы: реестр, BaseExporter, FB2, EPUB, MOBI, PDF, Simple
+exporters/                форматы: реестр, BaseExporter, FB2, EPUB, MOBI, PDF, CBZ, Simple
 ui/                       контроллеры экранов попапа
 templates/                HTML-шаблоны экранов
 css/ui.css                все презентационные стили
@@ -171,7 +171,7 @@ serviceRegistry.register(RanobeLibService);
 
 // exporters/BuiltinExporters.js
 ExporterRegistry.register('fb2', FB2Exporter, { label: 'FB2' });
-// … epub, mobi, pdf, simple
+// … epub, mobi, pdf, cbz, simple
 ```
 
 Порядок вызовов `ExporterRegistry.register` задаёт порядок форматов в селекторе.
@@ -388,7 +388,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 #### `core/TextUtils.js`
 
-Общие для сервисов и экспортёров функции: `escapeXml`, `escapeHtml`, `decodeEntities` (основные HTML-сущности, `&amp;` — последней, поэтому `&amp;lt;` превращается в текст «&lt;», а не в «<») и `sanitizeFilename` (запрещённые в именах файлов и управляющие символы → `_`, длина до 200). `BaseExporter`, `PDFExporter`, `SimpleExporter`, `RanobeLibService` и `DownloadManager.saveFile` делегируют сюда.
+Общие для сервисов и экспортёров функции: `escapeXml`, `escapeHtml`, `decodeEntities` (основные HTML-сущности, `&amp;` — последней, поэтому `&amp;lt;` превращается в текст «&lt;», а не в «<») и `sanitizeFilename` (запрещённые в именах файлов и управляющие символы → `_`, длина до 200). `BaseExporter`, `PDFExporter`, `CBZExporter`, `SimpleExporter`, `RanobeLibService` и `DownloadManager.saveFile` делегируют сюда.
 
 #### `core/Base64Codec.js`
 
@@ -695,6 +695,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 | `EPUBExporter.js` | EPUB | архив собирается через `globalThis.JSZip` |
 | `MOBIExporter.js` | MOBI | Mobipocket 6 для Kindle, на чистом JavaScript |
 | `PDFExporter.js` | PDF | документ собирает `globalThis.html2pdf`, с оглавлением-закладками |
+| `CBZExporter.js` | CBZ | Comic Book ZIP без пережатия (`STORE`) через `globalThis.JSZip`, `ComicInfo.xml` v2.0 (`PageCount`, `Volume`, `Number`, `Manga`, `Pages` с `FrontCover` и закладками глав); только для тайтлов с изображениями |
 | `SimpleExporter.js` | ZIP / TXT | два режима: ZIP с изображениями страниц для манги (через JSZip) или TXT для текстовых тайтлов |
 
 ### Интерфейс (`ui/`)
