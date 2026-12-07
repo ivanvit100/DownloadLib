@@ -1790,9 +1790,100 @@ describe('DownloadManager', () => {
             const ds = dm._createDownloadState({ slug: 'slug' }, serviceMock);
             ds.volumeCovers.set('1', 'https://img/v1.jpg');
             const saver = dm._createBatchSaver(ds, exporterMock, { name: 'NoSvc' }, null);
+            saver.prefetch('1');
             saver.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
             await saver.done();
             expect(exported[1].cover).toBe('');
+        });
+
+        it('prefetches the active volume cover so stopping mid-volume still embeds it without abort warnings or chapter errors', async () => {
+            const dm = new DownloadManager();
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const controller = dm.createController();
+
+            mocks.fetchViaTab = vi.fn(async () => ({ ok: true, base64: 'V1_PREFETCH', contentType: 'image/jpeg' }));
+            const service = asService({
+                ...serviceMock,
+                fetchMangaMetadata: vi.fn(async () => ({ data: { name: 'Series', cover: 'https://img/main.jpg' } })),
+                fetchCovers: vi.fn(async () => ({
+                    data: [
+                        { info: '1', cover: { default: 'https://img/v1.jpg' } },
+                        { info: '2', cover: { default: 'https://img/v2.jpg' } }
+                    ]
+                })),
+                fetchChaptersList: vi.fn(async () => ({
+                    data: [createChapter('1', '1'), createChapter('1', '2'), createChapter('2', '1')]
+                })),
+                fetchChapter: vi.fn(async function (_slug, number) {
+                    if (number === '2') {
+                        controller.stop();
+                        await this.checkpoint();
+                    }
+                    return { data: { content: [{ type: 'text', text: `ch-${number}` }] } };
+                })
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            try {
+                await dm.startDownload({ slug: 'slug', serviceKey: 'mangalib', format: 'fb2', controller });
+
+                expect(exported).toHaveLength(1);
+                expect(exported[0].manga.name).toBe('Series Том 1');
+                expect(exported[0].cover).toBe('data:image/jpeg;base64,V1_PREFETCH');
+                expect(mocks.fetchViaTab.mock.calls.map(c => c[0])).toEqual(['https://img/v1.jpg']);
+                expect(warnSpy).not.toHaveBeenCalled();
+                expect(errorSpy).not.toHaveBeenCalled();
+            } finally {
+                warnSpy.mockRestore();
+                errorSpy.mockRestore();
+            }
+        });
+
+        it('silently skips cover warnings and fallback fetches when aborted before cover completes', async () => {
+            const dm = new DownloadManager();
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                const aborted = Object.assign(new Error('Download aborted'), { aborted: true });
+                mocks.fetchViaTab = vi.fn(async () => { throw aborted; });
+                const ds1 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                ds1.volumeCovers.set('1', 'https://img/v1.jpg');
+                const saver1 = dm._createBatchSaver(ds1, exporterMock, { name: 'M', cover: 'https://img/main.jpg' }, null, serviceMock);
+                ds1.controller.stop();
+                saver1.prefetch('1');
+                saver1.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver1.done();
+                expect(exported[0].cover).toBe('');
+                expect(mocks.fetchViaTab).not.toHaveBeenCalled();
+
+                const ds2 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                ds2.volumeCovers.set('1', 'https://img/v1.jpg');
+                const saver2 = dm._createBatchSaver(ds2, exporterMock, { name: 'M', cover: 'https://img/main.jpg' }, null, serviceMock);
+                saver2.prefetch('1');
+                ds2.controller.stop();
+                saver2.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver2.done();
+                expect(exported[1].cover).toBe('');
+
+                const ds3 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                const saver3 = dm._createBatchSaver(ds3, exporterMock, { name: 'M', cover: 'https://img/main.jpg' }, null, serviceMock);
+                ds3.controller.stop();
+                saver3.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver3.done();
+                expect(exported[2].cover).toBe('');
+
+                const ds4 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                ds4.volumeCovers.set('1', 'https://img/v1.jpg');
+                mocks.fetchViaTab = vi.fn(async () => ({ ok: true, base64: 'LATE', contentType: 'image/jpeg' }));
+                const saver4 = dm._createBatchSaver(ds4, exporterMock, { name: 'M' }, null, serviceMock);
+                saver4.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver4.done();
+                expect(exported[3].cover).toBe('data:image/jpeg;base64,LATE');
+
+                expect(warnSpy).not.toHaveBeenCalled();
+            } finally {
+                warnSpy.mockRestore();
+            }
         });
     });
 });
