@@ -22,6 +22,10 @@
 <div class="settings-section">
     <div class="settings-section-title">Файлы</div>
     <div class="settings-row">
+        <label class="settings-label" for="settingsSkipCompression" title="Сохранять оригиналы страниц с сервера без повторного сжатия (отключает нарезку длинных страниц)">Без пережатия картинок</label>
+        <input id="settingsSkipCompression" type="checkbox" class="settings-checkbox">
+    </div>
+    <div class="settings-row">
         <label class="settings-label" for="settingsFitFb2Images" title="Нужно для Okular: иначе крупные изображения разрезаются на несколько страниц. Снижает чёткость в других читалках">Вписывать картинки FB2 в страницу</label>
         <input id="settingsFitFb2Images" type="checkbox" class="settings-checkbox">
     </div>
@@ -42,6 +46,11 @@
         <input id="settingsMaxChapters" type="number" class="settings-number-input" min="1" max="9999" step="1">
     </div>
     <button id="saveMaxSizeBtn" class="settings-btn-outline">Применить</button>
+</div>
+
+<div id="imageServersSection" class="settings-section" style="display:none">
+    <div class="settings-section-title">Серверы изображений</div>
+    <div id="imageServersList"></div>
 </div>
 
 <div class="settings-section">

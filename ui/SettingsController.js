@@ -11,10 +11,11 @@ import { collectDiagnostics, formatDiagnostics } from '../core/Diagnostics.js';
 import { PluginManager } from '../core/PluginManager.js';
 import { RateLimitClient } from '../core/RateLimitClient.js';
 import {
-    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
-    PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY,
-    RANGE_MODE_VOLUMES, readPartLimitMode, readRangeMode, settingsStorage
+    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY,
+    MAX_SIZE_KEY, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY,
+    RANGE_MODE_VOLUMES, readPartLimitMode, readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../core/UserSettings.js';
+import { serviceRegistry } from '../services/ServiceRegistry.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
 
 const log = createLogger('SettingsController');
@@ -40,8 +41,10 @@ export const SettingsController = {
         this._renderMaxSize();
         this._renderMaxChapters();
         this._renderPartLimitMode();
+        this._renderSkipCompression();
         this._renderFitFb2Images();
         this._renderRangeMode();
+        this._renderImageServers();
         this._renderPlugins();
         this._renderDebugInfo();
         this._bindEvents(onBack);
@@ -98,6 +101,16 @@ export const SettingsController = {
     },
 
     /**
+     * Отмечает чекбокс «Без пережатия картинок» согласно сохранённому значению.
+     * @returns {void}
+     */
+    _renderSkipCompression() {
+        const checkbox = $el('settingsSkipCompression');
+        if (!checkbox) return;
+        checkbox.checked = readSkipCompression();
+    },
+
+    /**
      * Отмечает чекбокс вписывания изображений FB2 в страницу согласно сохранённому значению.
      * @returns {void}
      */
@@ -105,6 +118,70 @@ export const SettingsController = {
         const checkbox = $el('settingsFitFb2Images');
         if (!checkbox) return;
         checkbox.checked = settingsStorage.get(FIT_FB2_IMAGES_KEY) === 'true';
+    },
+
+    /**
+     * Отрисовывает выбор сервера изображений для каждого зарегистрированного
+     * сервиса, у которого в конфиге описано больше одного сервера (`imageServers`).
+     * @returns {void}
+     */
+    _renderImageServers() {
+        const list = $el('imageServersList');
+        if (!list) return;
+
+        const configurable = serviceRegistry.getAllServices().filter(service => {
+            const servers = service?.config?.imageServers;
+            return servers && Object.keys(servers).length > 1;
+        });
+
+        list.replaceChildren();
+        if (!configurable.length) {
+            setDisplay('imageServersSection', 'none');
+            return;
+        }
+
+        setDisplay('imageServersSection', '');
+        configurable.forEach(service => list.appendChild(this._createImageServerRow(service)));
+    },
+
+    /**
+     * Создаёт строку настройки с выпадающим списком серверов изображений для сервиса.
+     * @param {{name: string, config: {label?: string, imageServers: Object<string, {label?: string}>,
+     * defaultImageServer?: string}}} service - Экземпляр сервиса.
+     * @returns {HTMLElement} DOM-элемент строки настройки.
+     */
+    _createImageServerRow(service) {
+        const { name, config } = service;
+        const storageKey = imageServerStorageKey(name);
+        const entries = Object.entries(config.imageServers);
+        const selectId = `settingsImageServer_${name}`;
+
+        const row = createEl('div', { className: 'settings-row settings-server-row' });
+        row.appendChild(createEl('label', {
+            className: 'settings-label',
+            text: config.label || name,
+            attrs: { for: selectId }
+        }));
+
+        const select = createEl('select', {
+            className: 'settings-select',
+            attrs: { id: selectId }
+        });
+
+        for (const [key, server] of entries)
+            select.appendChild(createEl('option', { text: server?.label || key, attrs: { value: key } }));
+
+        const saved = settingsStorage.get(storageKey);
+        const fallback = config.defaultImageServer || 'compression';
+        const [[firstKey]] = entries;
+        let initial = firstKey;
+        if (saved && Object.hasOwn(config.imageServers, saved)) initial = saved;
+        else if (Object.hasOwn(config.imageServers, fallback)) initial = fallback;
+        select.value = initial;
+
+        select.addEventListener('change', () => settingsStorage.set(storageKey, select.value));
+        row.appendChild(select);
+        return row;
     },
 
     /**
@@ -312,6 +389,12 @@ export const SettingsController = {
                     saveMaxSizeBtn.disabled = false;
                 }, 1500);
             });
+        }
+
+        const skipCompressionCheckbox = $el('settingsSkipCompression');
+        if (skipCompressionCheckbox) {
+            skipCompressionCheckbox.addEventListener('change', () =>
+                settingsStorage.set(SKIP_COMPRESSION_KEY, skipCompressionCheckbox.checked));
         }
 
         const fitFb2ImagesCheckbox = $el('settingsFitFb2Images');

@@ -349,6 +349,10 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 Строит сессионные правила declarativeNetRequest из `config.adBlock`: правило `block` для каждого фильтра, только для запросов со страниц сайтов сервиса (`initiatorDomains` = `config.hosts`). `installAdBlockRules()` заменяет ранее установленные правила своего диапазона id одним `updateSessionRules`. `background/BackgroundMain.js` вызывает её при загрузке фона и на `runtime.onStartup`, потому что сессионные правила живут до закрытия браузера.
 
+#### `background/ImageCorsRules.js`
+
+Строит сессионные правила declarativeNetRequest (`modifyHeaders`, диапазон id `2000..2999`) для встроенных сервисов и включённых сервисных плагинов: добавляет `Access-Control-Allow-Origin: *` к ответам CDN изображений (`requestDomains` из `ServiceHosts.imageServerDomains`), запрошенным со страниц сайтов сервиса (`initiatorDomains`). Вызывается при загрузке фона, на `runtime.onStartup` и при синхронизации плагинов в `MessageRouter`. Это позволяет `fetch()` из вкладки сервиса читать изображения с CDN без собственного CORS-заголовка (например, `img2.imglib.info` и `img2h.hentaicdn.org`) в Chrome и Firefox.
+
 ### Content scripts (`content/`)
 
 #### `content/AdCleaner.js`
@@ -402,10 +406,10 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 #### `core/UserSettings.js`
 
-Настройки страниц расширения в одном месте: ключи `localStorage` (`FORMAT_STORAGE_KEY`, `SPLIT_PAGES_KEY`, `PART_LIMIT_MODE_KEY`, `MAX_SIZE_KEY`, `MAX_CHAPTERS_KEY`, `RANGE_MODE_KEY`, `FIT_FB2_IMAGES_KEY`), значения режимов (`PART_LIMIT_SIZE`/`PART_LIMIT_CHAPTERS`, `RANGE_MODE_CHAPTERS`/`RANGE_MODE_VOLUMES`) и значения по умолчанию (`DEFAULT_MAX_SIZE_MB` — 200, `DEFAULT_MAX_CHAPTERS` — 50).
-- `settingsStorage` — общий экземпляр `SafeStorage`. Через него читают и пишут настройки `PopupController`, `SettingsController`, `ChapterController`, а также `RateLimitClient` (прежний ключ лимита) и `CdnLibsService` (выбранный сервер изображений).
+Настройки страниц расширения в одном месте: ключи `localStorage` (`FORMAT_STORAGE_KEY`, `SPLIT_PAGES_KEY`, `PART_LIMIT_MODE_KEY`, `MAX_SIZE_KEY`, `MAX_CHAPTERS_KEY`, `RANGE_MODE_KEY`, `FIT_FB2_IMAGES_KEY`, `SKIP_COMPRESSION_KEY`), значения режимов (`PART_LIMIT_SIZE`/`PART_LIMIT_CHAPTERS`, `RANGE_MODE_CHAPTERS`/`RANGE_MODE_VOLUMES`) и значения по умолчанию (`DEFAULT_MAX_SIZE_MB` — 200, `DEFAULT_MAX_CHAPTERS` — 50).
+- `settingsStorage` — общий экземпляр `SafeStorage`. Через него читают и пишут настройки `PopupController`, `SettingsController`, `ChapterController`, а также `RateLimitClient` (прежний ключ лимита) и `CdnLibsService` (выбранный сервер изображений через `imageServerStorageKey`).
 - `readPartLimit()` → `{maxSizeMB, maxChapters}`: в режиме по числу глав `maxChapters` — сохранённое число (по умолчанию 50), иначе 0, и часть ограничивается только размером.
-- `readPartLimitMode()`, `readRangeMode()` — сохранённый режим; неизвестное значение считается режимом по умолчанию (по размеру, по главам).
+- `readPartLimitMode()`, `readRangeMode()`, `readSkipCompression()` — сохранённые режимы и флаг отключения повторного сжатия картинок; неизвестное значение считается режимом по умолчанию.
 
 #### `core/Diagnostics.js`
 
@@ -625,7 +629,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 Общая база сервисов манги на API cdnlibs.org: `MangaLibService` и `PluginServiceProxy` (сервисные плагины с `@dl-service-config`). Наследники задают только конфиг.
 - `resolvePageUrl(ref)` — одна нормализация ссылки на страницу: строка либо объект страницы с `filename`/`url`/`image`/`src`; готовый URL как есть, путь (в том числе `//путь` из ответа API) — на домене сервера изображений.
 - `_activeServer()` — сервер изображений: выбранный пользователем (`localStorage['<name>_image_server']`), иначе `defaultImageServer`, иначе `compression` из `imageServers`; без `imageServers` — `imagesDomain` со сжатием.
-- `loadPage(ref, opts, cache)` — загрузка страницы (`fetchImage`) и обработка через `ImageCompressor.process`: вписывание в `imageFit`, формат и качество, нарезка длинных страниц. Режет, только если `splitLongImages` включён и в конфиге, и в загрузке (галочка «разбивать страницы»): части не выше страницы A4 и не выше `maxImageHeight`. Сервер с `compress: false` отдаёт страницу без обработки.
+- `loadPage(ref, opts, cache)` — загрузка страницы (`fetchImage`) с автоматическим переключением на запасные серверы из `imageServers` при ошибке активного сервера и обработка через `ImageCompressor.process`: вписывание в `imageFit`, формат и качество, нарезка длинных страниц. Режет, только если `splitLongImages` включён и в конфиге, и в загрузке (галочка «разбивать страницы»): части не выше страницы A4 и не выше `maxImageHeight`. Сервер с `compress: false` или опция `skipCompression` (без `imageFit`) отдают страницу без пережатия.
 - `processChapterContent(extracted, status, opts)` — страницы главы (из данных главы, иначе из `extractText`) по 5 одновременно через `loadImageOrDefer`, кэш страниц только в пределах главы, прогресс — `ctx.onPageProgress`. Разрезанная страница даёт несколько блоков с `partIndex`/`totalParts`.
 - `extractText`, `loadPageAsBase64(ref, opts)` — прежний интерфейс (одно изображение, массив частей или `null`).
 
@@ -764,7 +768,9 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 - режим ограничения части файла: по размеру или по числу глав (`localStorage['manga_parser_part_limit_mode']`, `size`/`chapters`, по умолчанию `size`). Видно только поле выбранного режима, кнопка «Применить» сохраняет оба значения;
 - максимальный размер части файла, МБ (`localStorage['manga_parser_max_size_mb']`, по умолчанию 200);
 - максимальное число глав в части файла (`localStorage['manga_parser_max_chapters']`, по умолчанию 50);
+- отключение повторного сжатия картинок (`localStorage['manga_parser_skip_compression']`);
 - вписывание изображений FB2 (`localStorage['manga_parser_fit_fb2_images']`);
+- выбор сервера изображений для каждого сервиса, в конфиге которого больше одного сервера (`imageServers` → `localStorage['<name>_image_server']`);
 - режим выбора диапазона: главы или тома (`localStorage['manga_parser_range_mode']`);
 - список плагинов с переключателем и удалением (`PluginManager.list`, `toggle`, `remove`);
 - отладочная информация внизу экрана (`core/Diagnostics.js`): версия расширения, браузер, ОС, User-Agent и число записей журнала ошибок. Кнопка «Скопировать» кладёт её в буфер обмена текстом для отчёта об ошибке вместе с самими записями журнала (`navigator.clipboard.writeText`). Если копирование не удалось, на кнопке видно «Не удалось скопировать».

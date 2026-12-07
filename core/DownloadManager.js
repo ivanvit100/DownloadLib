@@ -112,7 +112,8 @@ export class DownloadManager {
      */
     _createDownloadState(options, service) {
         const { url, format = 'fb2', slug, serviceKey, controller = this.createController(),
-            maxSizeMB = DEFAULT_MAX_SIZE_MB, maxChapters = 0, splitPages = true, fitFb2Images = false } = options;
+            maxSizeMB = DEFAULT_MAX_SIZE_MB, maxChapters = 0, splitPages = true, fitFb2Images = false,
+            skipCompression = false } = options;
         const downloadId = this.generateId();
         const imageFit = fitFb2Images && format === 'fb2' ? FB2_IMAGE_FIT : null;
         const state = {
@@ -125,6 +126,7 @@ export class DownloadManager {
             maxChapters,
             splitPages,
             imageFit,
+            skipCompression,
             status: 'initializing',
             progress: 0,
             controller,
@@ -136,7 +138,7 @@ export class DownloadManager {
         };
         state.ctx = new DownloadContext({
             controller,
-            settings: { splitPages, imageFit, format },
+            settings: { splitPages, imageFit, format, skipCompression },
             onPageProgress: (done, total) => this.eventBus.emit('download:pages', { id: downloadId, done, total }),
             on429: () => this.updateStatus(downloadId, 'Ожидание разрешения от сервера...', state.progress)
         });
@@ -633,7 +635,8 @@ export class DownloadManager {
             slug: downloadState.slug,
             mangaId: downloadState.mangaId,
             splitLongImages: downloadState.splitPages && downloadState.format !== 'simple',
-            imageFit: downloadState.imageFit
+            imageFit: downloadState.imageFit,
+            ...(downloadState.skipCompression ? { skipCompression: true } : {})
         });
         return {
             title: this._chapterTitle(chapter),
