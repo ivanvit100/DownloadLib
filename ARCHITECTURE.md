@@ -406,10 +406,10 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 #### `core/UserSettings.js`
 
-Настройки страниц расширения в одном месте: ключи `localStorage` (`FORMAT_STORAGE_KEY`, `SPLIT_PAGES_KEY`, `PART_LIMIT_MODE_KEY`, `MAX_SIZE_KEY`, `MAX_CHAPTERS_KEY`, `RANGE_MODE_KEY`, `FIT_FB2_IMAGES_KEY`, `SKIP_COMPRESSION_KEY`, `IMAGE_FORMAT_KEY`, `IMAGE_QUALITY_KEY`, `IMAGE_MAX_WIDTH_KEY`, `IMAGE_MAX_HEIGHT_KEY`, `IMAGE_GRAYSCALE_KEY`, `IMAGE_CLAMP_LEVELS_KEY`, `IMAGE_AUTO_CROP_KEY`), значения режимов (`PART_LIMIT_SIZE`/`PART_LIMIT_CHAPTERS`, `RANGE_MODE_CHAPTERS`/`RANGE_MODE_VOLUMES`, `IMAGE_FORMAT_JPEG`/`IMAGE_FORMAT_WEBP`/`IMAGE_FORMAT_PNG_GRAY4`) и значения по умолчанию (`DEFAULT_MAX_SIZE_MB` — 200, `DEFAULT_MAX_CHAPTERS` — 50, `DEFAULT_IMAGE_QUALITY` — 92).
+Настройки страниц расширения в одном месте: ключи `localStorage` (`FORMAT_STORAGE_KEY`, `SPLIT_PAGES_KEY`, `PART_LIMIT_MODE_KEY`, `MAX_SIZE_KEY`, `MAX_CHAPTERS_KEY`, `RANGE_MODE_KEY`, `FIT_FB2_IMAGES_KEY`, `SKIP_COMPRESSION_KEY`, `IMAGE_FORMAT_KEY`, `IMAGE_QUALITY_KEY`, `IMAGE_MAX_WIDTH_KEY`, `IMAGE_MAX_HEIGHT_KEY`, `IMAGE_GRAYSCALE_KEY`, `IMAGE_CLAMP_LEVELS_KEY`, `IMAGE_AUTO_CROP_KEY`, `COVER_QUALITY_KEY`), значения режимов (`PART_LIMIT_SIZE`/`PART_LIMIT_CHAPTERS`, `RANGE_MODE_CHAPTERS`/`RANGE_MODE_VOLUMES`, `IMAGE_FORMAT_JPEG`/`IMAGE_FORMAT_WEBP`/`IMAGE_FORMAT_PNG_GRAY4`, `COVER_QUALITY_DEFAULT`/`COVER_QUALITY_ORIG`) и значения по умолчанию (`DEFAULT_MAX_SIZE_MB` — 200, `DEFAULT_MAX_CHAPTERS` — 50, `DEFAULT_IMAGE_QUALITY` — 92).
 - `settingsStorage` — общий экземпляр `SafeStorage`. Через него читают и пишут настройки `PopupController`, `SettingsController`, `ChapterController`, а также `RateLimitClient` (прежний ключ лимита) и `CdnLibsService` (выбранный сервер изображений через `imageServerStorageKey`).
 - `readPartLimit()` → `{maxSizeMB, maxChapters}`: в режиме по числу глав `maxChapters` — сохранённое число (по умолчанию 50), иначе 0, и часть ограничивается только размером.
-- `readPartLimitMode()`, `readRangeMode()`, `readSkipCompression()`, `readImageSettings()` — сохранённые режимы, флаг отключения повторного сжатия и параметры перекодирования изображений (`normalizeImageQuality`: 50..100, `normalizeImageDimension`: 0 или 100..10000); неизвестное значение считается режимом по умолчанию.
+- `readPartLimitMode()`, `readRangeMode()`, `readSkipCompression()`, `readCoverQuality()`, `readImageSettings()` — сохранённые режимы, флаг отключения повторного сжатия, качество обложек томов и параметры перекодирования изображений (`normalizeImageQuality`: 50..100, `normalizeImageDimension`: 0 или 100..10000); неизвестное значение считается режимом по умолчанию.
 
 #### `core/Diagnostics.js`
 
@@ -497,7 +497,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 1. Создаёт свой экземпляр сервиса с токеном (`authToken`, его находит `AuthManager` попапа).
 2. Загружает метаданные → `MangaPatcher.patch()`.
-3. Загружает обложку в фоне.
+3. Запрашивает карту обложек томов (`service.getCovers(slug)` → `buildVolumeCoverMap`), выбирая `default` (~375px) или `orig` (HD, цветной JPEG с ограничением габаритов `ORIG_COVER_MAX_FIT` или пользовательским `imageFit`, если не включён режим «Без пережатия»). При наличии карты обложка каждого тома загружается лениво при сохранении и кэшируется для всех частей тома; при отсутствии тома или ошибке загрузки используется общая обложка тайтла (`patched.cover`). Если карта пуста, общая обложка грузится в фоне сразу.
 4. Берёт список глав, уже загруженный `ChapterController` (`chapters`), а без него — `service.fetchChapters(slug)`. Оставляет главы ветки `branchId` и диапазон по ключам (`core/ChapterList.js`). `branchId`, равный `NaN`, считается отсутствующим (с предупреждением). Если глава диапазона не найдена, начало позже конца или глав нет — ошибка с понятным текстом.
 5. `downloadWithSizeLimit()` — итерирует главы, разбивая на части при смене тома и превышении лимита части (`_exceedsPartLimit`): если `maxChapters` больше 0 — по числу глав, иначе по оценочному размеру `maxSizeMB` (по умолчанию 200).
 
@@ -620,9 +620,10 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 **Методы API** (контракт плагинов: сигнатуры и форма ответа `{data: …}` не меняются):
 - `fetchMangaMetadata(slug)` — `GET /api/manga/{slug}?fields[]=...`, при 403/404 пробует URL без полей и по числовому id;
 - `fetchChaptersList(slug)` — `GET /api/manga/{slug}/chapters`;
+- `fetchCovers(slug)` — `GET /api/manga/{slug}/covers` (при отсутствии `baseUrl` возвращает `{data: []}`);
 - `fetchChapter(slug, number, volume, branchId, extraParams)` — `GET /api/manga/{slug}/chapter?number=...`.
 
-**Для кода расширения** — те же данные без обёртки ответа: `getManga(slug)`, `getChapterList(slug)` (всегда массив, в порядке ответа API), `getChapter(slug, number, volume, branchId)`. Они вызывают `fetch*`-методы, поэтому учитывают их переопределение в подклассах и плагинах. Поверх них:
+**Для кода расширения** — те же данные без обёртки ответа: `getManga(slug)`, `getChapterList(slug)` (всегда массив, в порядке ответа API), `getCovers(slug)` (массив записей обложек томов; при ошибках, кроме `aborted`, пишет предупреждение и возвращает `[]`), `getChapter(slug, number, volume, branchId)`. Они вызывают `fetch*`-методы, поэтому учитывают их переопределение в подклассах и плагинах. Поверх них:
 - `fetchChapters(slug)` — список глав в порядке чтения (`ChapterList.sortChapters`); единственное место сортировки, им пользуются и попап, и загрузка;
 - `fetchChapterBlocks(chapter, {slug, mangaId, splitLongImages, imageFit})` — весь конвейер главы: `getChapter` (том по умолчанию `'1'`, ветка `chapter.branchId`), `raw.content || raw`, `extractText` и `processChapterContent(extracted, null, {chapterMeta, chapterObj, mangaSlug, mangaId, splitLongImages, imageFit})`, если сервис их поддерживает.
 

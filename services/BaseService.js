@@ -214,6 +214,19 @@ export class BaseService {
     }
 
     /**
+     * Загружает список обложек всех томов тайтла по slug.
+     * @param {string} slug - Slug тайтла.
+     * @returns {Promise<object>} Разобранный JSON-ответ API ({data: […]}).
+     * @throws {Error} Если запрос завершился ошибкой или ответ не разобрался.
+     */
+    async fetchCovers(slug) {
+        if (!this.baseUrl) return { data: [] };
+        const url = `${this.baseUrl}/api/manga/${slug}/covers`;
+        createLogger(this.name).debug('Fetching covers:', url);
+        return await this._request(url, { what: 'обложки томов' });
+    }
+
+    /**
      * Загружает данные одной главы тайтла по номеру тома/главы.
      * @param {string} slug - Slug тайтла.
      * @param {*} number - Номер главы.
@@ -253,6 +266,25 @@ export class BaseService {
     async getChapterList(slug) {
         const chapters = unwrapData(await this.fetchChaptersList(slug));
         return Array.isArray(chapters) ? chapters : [];
+    }
+
+    /**
+     * Список обложек томов тайтла без обёртки ответа API. Вызывает fetchCovers,
+     * поэтому учитывает его переопределение в подклассе. При ошибке (кроме
+     * остановки загрузки) возвращает пустой массив, чтобы загрузка продолжилась
+     * с общей обложкой тайтла и не ломала сервисные плагины без /covers.
+     * @param {string} slug - Slug тайтла.
+     * @returns {Promise<object[]>} Список записей обложек томов.
+     */
+    async getCovers(slug) {
+        try {
+            const covers = unwrapData(await this.fetchCovers(slug));
+            return Array.isArray(covers) ? covers : [];
+        } catch (e) {
+            if (e?.aborted) throw e;
+            createLogger(this.name).warn('Failed to fetch volume covers, using default cover:', e);
+            return [];
+        }
     }
 
     /**

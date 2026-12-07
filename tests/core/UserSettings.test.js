@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-    DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY,
-    IMAGE_FORMAT_JPEG, IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, IMAGE_GRAYSCALE_KEY,
-    IMAGE_MAX_HEIGHT_KEY, IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY,
-    MAX_SIZE_KEY, normalizeImageDimension, normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY,
-    PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readImageSettings, readPartLimit,
-    readPartLimitMode, readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
+    COVER_QUALITY_DEFAULT, COVER_QUALITY_KEY, COVER_QUALITY_ORIG, DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_CHAPTERS,
+    DEFAULT_MAX_SIZE_MB, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_KEY,
+    IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY, IMAGE_MAX_WIDTH_KEY,
+    IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY, normalizeImageDimension,
+    normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS,
+    RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readCoverQuality, readImageSettings, readPartLimit, readPartLimitMode,
+    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../../core/UserSettings.js';
 
 beforeEach(() => localStorage.clear());
@@ -146,6 +147,19 @@ describe('core/UserSettings', () => {
 
             localStorage.setItem(IMAGE_FORMAT_KEY, 'image/bmp');
             expect(readImageSettings().format).toBe(IMAGE_FORMAT_JPEG);
+        });
+    });
+
+    describe('readCoverQuality', () => {
+        it.each([
+            [null, COVER_QUALITY_DEFAULT],
+            ['default', COVER_QUALITY_DEFAULT],
+            ['orig', COVER_QUALITY_ORIG],
+            ['bogus', COVER_QUALITY_DEFAULT]
+        ])('Reads the stored cover quality %s as %s', (stored, expected) => {
+            expect(COVER_QUALITY_KEY).toBe('manga_parser_cover_quality');
+            if (stored !== null) localStorage.setItem(COVER_QUALITY_KEY, stored);
+            expect(readCoverQuality()).toBe(expected);
         });
     });
 });

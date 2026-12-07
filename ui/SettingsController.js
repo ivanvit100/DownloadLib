@@ -11,12 +11,12 @@ import { collectDiagnostics, formatDiagnostics } from '../core/Diagnostics.js';
 import { PluginManager } from '../core/PluginManager.js';
 import { RateLimitClient } from '../core/RateLimitClient.js';
 import {
-    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY,
-    IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY, IMAGE_MAX_WIDTH_KEY,
-    IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY, normalizeImageDimension,
-    normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS,
-    RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readImageSettings, readPartLimitMode, readRangeMode, readSkipCompression,
-    settingsStorage, SKIP_COMPRESSION_KEY
+    COVER_QUALITY_KEY, DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, IMAGE_AUTO_CROP_KEY,
+    IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY,
+    IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
+    normalizeImageDimension, normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE,
+    RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readCoverQuality, readImageSettings, readPartLimitMode,
+    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../core/UserSettings.js';
 import { serviceRegistry } from '../services/ServiceRegistry.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
@@ -53,6 +53,7 @@ export const SettingsController = {
         this._renderMaxSize();
         this._renderMaxChapters();
         this._renderPartLimitMode();
+        this._renderCoverQuality();
         this._renderSkipCompression();
         this._renderImageSettings();
         this._renderFitFb2Images();
@@ -111,6 +112,16 @@ export const SettingsController = {
         this._highlightMode(PART_LIMIT_BUTTONS, mode);
         setDisplay('maxSizeRow', mode === PART_LIMIT_SIZE ? '' : 'none');
         setDisplay('maxChaptersRow', mode === PART_LIMIT_CHAPTERS ? '' : 'none');
+    },
+
+    /**
+     * Выбирает сохранённый размер обложек томов (стандартные / оригинал).
+     * @returns {void}
+     */
+    _renderCoverQuality() {
+        const select = $el('settingsCoverQuality');
+        if (!select) return;
+        select.value = readCoverQuality();
     },
 
     /**
@@ -200,6 +211,12 @@ export const SettingsController = {
      * @returns {void}
      */
     _bindImageSettings() {
+        const coverQualitySelect = $el('settingsCoverQuality');
+        if (coverQualitySelect) {
+            coverQualitySelect.addEventListener('change', () =>
+                settingsStorage.set(COVER_QUALITY_KEY, coverQualitySelect.value));
+        }
+
         const formatSelect = $el('settingsImageFormat');
         if (formatSelect) {
             formatSelect.addEventListener('change', () => {
