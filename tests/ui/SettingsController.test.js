@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({}));
 vi.mock('../../core/PluginManager.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'PluginManager'));
 vi.mock('../../core/RateLimitClient.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'RateLimitClient'));
 vi.mock('../../core/Diagnostics.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'collectDiagnostics', 'formatDiagnostics'));
+vi.mock('../../services/ServiceRegistry.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'serviceRegistry'));
 
 let SettingsController;
 
@@ -18,7 +19,9 @@ function setupDOM() {
         <div id="maxSizeRow"><input id="settingsMaxSize" type="number" /></div>
         <div id="maxChaptersRow"><input id="settingsMaxChapters" type="number" /></div>
         <button id="saveMaxSizeBtn">Сохранить</button>
+        <input id="settingsSkipCompression" type="checkbox" />
         <input id="settingsFitFb2Images" type="checkbox" />
+        <div id="imageServersSection" style="display:none"><div id="imageServersList"></div></div>
         <button id="rangeModeChapters" class="settings-toggle-btn" data-mode="chapters"></button>
         <button id="rangeModeVolumes" class="settings-toggle-btn" data-mode="volumes"></button>
         <div id="pluginList"></div>
@@ -40,6 +43,9 @@ async function loadModule() {
     mocks.RateLimitClient = {
         getLimit: vi.fn(async () => 85),
         setLimit: vi.fn(async value => Number(value))
+    };
+    mocks.serviceRegistry = {
+        getAllServices: vi.fn(() => [])
     };
     ({ SettingsController } = await import('../../ui/SettingsController.js'));
 }
@@ -164,6 +170,100 @@ describe('_renderPartLimitMode()', () => {
             .forEach(id => document.getElementById(id).remove());
         expect(() => SettingsController._renderPartLimitMode()).not.toThrow();
         expect(() => SettingsController._bindEvents()).not.toThrow();
+    });
+});
+
+describe('_renderSkipCompression()', () => {
+    it('returns early when element absent', () => {
+        document.getElementById('settingsSkipCompression').remove();
+        expect(() => SettingsController._renderSkipCompression()).not.toThrow();
+    });
+
+    it('unchecks by default when localStorage empty', () => {
+        SettingsController._renderSkipCompression();
+        expect(document.getElementById('settingsSkipCompression').checked).toBe(false);
+    });
+
+    it('checks when stored value is "true"', () => {
+        localStorage.setItem('manga_parser_skip_compression', 'true');
+        SettingsController._renderSkipCompression();
+        expect(document.getElementById('settingsSkipCompression').checked).toBe(true);
+    });
+});
+
+describe('_renderImageServers()', () => {
+    it('returns early when list element absent', () => {
+        document.getElementById('imageServersList').remove();
+        expect(() => SettingsController._renderImageServers()).not.toThrow();
+    });
+
+    it('hides section when no service has more than one image server', () => {
+        mocks.serviceRegistry.getAllServices = vi.fn(() => [
+            { name: 'plain', config: {} },
+            { name: 'single', config: { imageServers: { only: { domain: 'https://a.test' } } } }
+        ]);
+        SettingsController._renderImageServers();
+        expect(document.getElementById('imageServersSection').style.display).toBe('none');
+        expect(document.getElementById('imageServersList').children.length).toBe(0);
+    });
+
+    it('renders a selector per multi-server service, applies defaults/saved values and persists changes', () => {
+        mocks.serviceRegistry.getAllServices = vi.fn(() => [
+            {
+                name: 'mangalib',
+                config: {
+                    label: 'MangaLib',
+                    defaultImageServer: 'compression',
+                    imageServers: {
+                        compression: { domain: 'https://img3.cdnlibs.org', label: 'JPEG' },
+                        avif: { domain: 'https://img2.imglib.info', label: 'AVIF' }
+                    }
+                }
+            },
+            {
+                name: 'custom',
+                config: {
+                    imageServers: {
+                        first: { domain: 'https://first.test' },
+                        second: { domain: 'https://second.test', label: 'Second' }
+                    }
+                }
+            }
+        ]);
+
+        localStorage.setItem('mangalib_image_server', 'avif');
+        SettingsController._renderImageServers();
+
+        expect(document.getElementById('imageServersSection').style.display).toBe('');
+        const mlSelect = document.getElementById('settingsImageServer_mangalib');
+        expect(mlSelect.value).toBe('avif');
+        expect([...mlSelect.options].map(o => [o.value, o.text])).toEqual([['compression', 'JPEG'], ['avif', 'AVIF']]);
+
+        mlSelect.value = 'compression';
+        mlSelect.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('mangalib_image_server')).toBe('compression');
+
+        const customSelect = document.getElementById('settingsImageServer_custom');
+        expect(customSelect.value).toBe('first');
+        expect([...customSelect.options].map(o => [o.value, o.text])).toEqual([['first', 'first'], ['second', 'Second']]);
+    });
+
+    it('falls back to defaultImageServer when stored value is invalid', () => {
+        mocks.serviceRegistry.getAllServices = vi.fn(() => [
+            {
+                name: 'mangalib',
+                config: {
+                    defaultImageServer: 'avif',
+                    imageServers: {
+                        compression: { domain: 'https://img3.cdnlibs.org', label: 'JPEG' },
+                        avif: { domain: 'https://img2.imglib.info', label: 'AVIF' }
+                    }
+                }
+            }
+        ]);
+        localStorage.setItem('mangalib_image_server', 'unknown');
+        SettingsController._renderImageServers();
+        expect(document.getElementById('settingsImageServer_mangalib').value).toBe('avif');
     });
 });
 
@@ -458,6 +558,21 @@ describe('_bindEvents() saveMaxSizeBtn', () => {
         vi.advanceTimersByTime(1500);
         expect(btn.textContent).toBe(original);
         expect(btn.disabled).toBe(false);
+    });
+});
+
+describe('_bindEvents() skipCompression checkbox', () => {
+    it('no error when checkbox absent', () => {
+        document.getElementById('settingsSkipCompression').remove();
+        expect(() => SettingsController._bindEvents()).not.toThrow();
+    });
+
+    it('saves checked state to localStorage on change', () => {
+        SettingsController._bindEvents();
+        const checkbox = document.getElementById('settingsSkipCompression');
+        checkbox.checked = true;
+        checkbox.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_skip_compression')).toBe('true');
     });
 });
 

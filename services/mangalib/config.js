@@ -1,7 +1,21 @@
 export const mangalibConfig = {
     name: 'mangalib',
     baseUrl: 'https://api.cdnlibs.org',
+    apiHosts: ['api.imglib.info'],
     imagesDomain: 'https://img3.cdnlibs.org',
+    imageServers: {
+        compression: {
+            domain: 'https://img3.cdnlibs.org',
+            label: 'JPEG (img3.cdnlibs.org)',
+            compress: true
+        },
+        avif: {
+            domain: 'https://img2.imglib.info',
+            label: 'AVIF (img2.imglib.info)',
+            compress: true
+        }
+    },
+    defaultImageServer: 'compression',
     siteId: '1',
 
     fields: [
@@ -33,7 +47,7 @@ export const mangalibConfig = {
     hosts: ['mangalib.me', 'mangalib.org'],
     imageHosts: [
         'cover.cdnlibs.org', 'img1.cdnlibs.org', 'img2.cdnlibs.org', 'img3.cdnlibs.org',
-        'mixlib.me', 'imgslib.link'
+        'img2.imglib.info', 'mixlib.me', 'imgslib.link'
     ],
     titleUrl: 'https://mangalib.me/ru/manga/{slug}',
     adBlock: ['|https://mangalib.me/uploads/slider_items/', '|https://yandex.ru/'],

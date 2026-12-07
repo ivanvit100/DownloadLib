@@ -30,6 +30,9 @@ export const RANGE_MODE_KEY = 'manga_parser_range_mode';
 /** Вписывание изображений FB2 в страницу. */
 export const FIT_FB2_IMAGES_KEY = 'manga_parser_fit_fb2_images';
 
+/** Скачивать изображения без повторного сжатия на клиенте (оригинал с сервера). */
+export const SKIP_COMPRESSION_KEY = 'manga_parser_skip_compression';
+
 /** Часть файла ограничивается оценочным размером. */
 export const PART_LIMIT_SIZE = 'size';
 
@@ -65,6 +68,23 @@ export function readPartLimitMode() {
  */
 export function readRangeMode() {
     return settingsStorage.get(RANGE_MODE_KEY) === RANGE_MODE_VOLUMES ? RANGE_MODE_VOLUMES : RANGE_MODE_CHAPTERS;
+}
+
+/**
+ * Читает настройку отключения повторного сжатия изображений на клиенте.
+ * @returns {boolean} true, если изображения нужно сохранять без пережатия.
+ */
+export function readSkipCompression() {
+    return settingsStorage.get(SKIP_COMPRESSION_KEY) === 'true';
+}
+
+/**
+ * Возвращает ключ localStorage для выбранного сервера изображений сервиса.
+ * @param {string} serviceName - Ключ сервиса (например, 'mangalib').
+ * @returns {string} Ключ настройки.
+ */
+export function imageServerStorageKey(serviceName) {
+    return `${serviceName}_image_server`;
 }
 
 /**
