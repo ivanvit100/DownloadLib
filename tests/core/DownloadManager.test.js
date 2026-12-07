@@ -1631,7 +1631,7 @@ describe('DownloadManager', () => {
             });
         });
 
-        it('_coverCompressOptions preserves color JPEG and applies caps for orig covers', () => {
+        it('_coverCompressOptions applies image processing settings (format, quality, dimensions, grayscale) to covers', () => {
             const dm = new DownloadManager();
             const defState = dm._createDownloadState({ slug: 's', format: 'cbz', coverQuality: 'default' }, serviceMock);
             expect(dm._coverCompressOptions(defState)).toBeNull();
@@ -1639,13 +1639,40 @@ describe('DownloadManager', () => {
             const defFit = dm._createDownloadState({
                 slug: 's', format: 'cbz', coverQuality: 'default', imageSettings: { maxWidth: 1000, maxHeight: 1400 }
             }, serviceMock);
-            expect(dm._coverCompressOptions(defFit)).toEqual({ maxWidth: 1000, maxHeight: 1400, matchOrientation: true });
+            expect(dm._coverCompressOptions(defFit)).toEqual({ maxWidth: 1000, maxHeight: 1400 });
 
-            const origDefaultCap = dm._createDownloadState({
-                slug: 's', format: 'cbz', coverQuality: 'orig', imageSettings: { format: 'image/webp', quality: 85, grayscale: true }
+            const defGrayQuality = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'default', imageSettings: { quality: 85, grayscale: true }
             }, serviceMock);
-            expect(dm._coverCompressOptions(origDefaultCap)).toEqual({
-                format: 'image/jpeg', quality: 0.85, maxWidth: 1600, maxHeight: 2400
+            expect(dm._coverCompressOptions(defGrayQuality)).toEqual({ quality: 0.85, grayscale: true });
+
+            const defWebp = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'default', imageSettings: { format: 'image/webp' }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(defWebp)).toEqual({ format: 'image/webp' });
+
+            const origCbzWebpGray = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'orig',
+                imageSettings: { format: 'image/webp', quality: 85, grayscale: true, clampLevels: true, autoCrop: true }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origCbzWebpGray)).toEqual({
+                format: 'image/webp', quality: 0.85, maxWidth: 1600, maxHeight: 2400, grayscale: true, clampLevels: true
+            });
+
+            const origEpubGray4 = dm._createDownloadState({
+                slug: 's', format: 'epub', coverQuality: 'orig',
+                imageSettings: { format: 'image/png+gray4', quality: 85, grayscale: false, clampLevels: true }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origEpubGray4)).toEqual({
+                format: 'image/png+gray4', quality: 0.85, maxWidth: 1600, maxHeight: 2400, grayscale: true, clampLevels: true
+            });
+
+            const origEpubFallbackJpeg = dm._createDownloadState({
+                slug: 's', format: 'epub', coverQuality: 'orig',
+                imageSettings: { format: 'image/webp', quality: 85, grayscale: true }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origEpubFallbackJpeg)).toEqual({
+                format: 'image/jpeg', quality: 0.85, maxWidth: 1600, maxHeight: 2400, grayscale: true
             });
 
             const origWidthOnly = dm._createDownloadState({
@@ -1670,9 +1697,7 @@ describe('DownloadManager', () => {
             const origSkipFb2 = dm._createDownloadState({
                 slug: 's', format: 'fb2', coverQuality: 'orig', skipCompression: true, fitFb2Images: true
             }, serviceMock);
-            expect(dm._coverCompressOptions(origSkipFb2)).toEqual({
-                format: 'image/jpeg', quality: 0.92, maxWidth: 560, maxHeight: 740
-            });
+            expect(dm._coverCompressOptions(origSkipFb2)).toEqual({ maxWidth: 560, maxHeight: 740 });
 
             expect(dm._coverCompressOptions({ coverQuality: 'orig' })).toEqual({
                 format: 'image/jpeg', quality: 0.92, maxWidth: 1600, maxHeight: 2400
