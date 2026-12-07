@@ -19,8 +19,8 @@ import { PORT_KEEP_ALIVE } from './MessageTypes.js';
 import { PluginManager } from './PluginManager.js';
 import { sanitizeFilename } from './TextUtils.js';
 import {
-    DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_SIZE_MB, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_PNG_GRAY4,
-    IMAGE_FORMAT_WEBP, normalizeImageDimension, normalizeImageQuality
+    COVER_QUALITY_DEFAULT, COVER_QUALITY_ORIG, DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_SIZE_MB,
+    IMAGE_FORMAT_JPEG, IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, normalizeImageDimension, normalizeImageQuality
 } from './UserSettings.js';
 import { ExporterRegistry } from '../exporters/ExporterRegistry.js';
 import { extractSlug } from '../services/ServiceHosts.js';
@@ -43,6 +43,55 @@ const PNG_UNSUPPORTED_FORMATS = new Set(['pdf', 'mobi']);
 
 /** Качество сжатия изображений по умолчанию (доля 0..1). */
 const DEFAULT_QUALITY_RATIO = DEFAULT_IMAGE_QUALITY / 100;
+
+/** Максимальные габариты сжатия HD-обложки, если пользователь не задал своё ограничение. */
+const ORIG_COVER_MAX_FIT = { maxWidth: 1600, maxHeight: 2400 };
+
+/** Приоритет полей объекта обложки для каждого режима качества. */
+const COVER_VARIANT_ORDER = {
+    [COVER_QUALITY_DEFAULT]: ['default', 'md', 'orig', 'thumbnail'],
+    [COVER_QUALITY_ORIG]: ['orig', 'default', 'md', 'thumbnail']
+};
+
+/**
+ * Нормализует номер тома для сопоставления обложек и глав: убирает пробелы,
+ * префикс «том», ведущие нули у чисел («01» → «1») и приводит нечисловые
+ * подписи к нижнему регистру.
+ * @param {*} value - Номер или подпись тома.
+ * @returns {string} Нормализованный ключ тома, либо пустая строка.
+ */
+export function normalizeVolumeKey(value) {
+    if (value == null) return '';
+    const trimmed = String(value).trim().replace(/^том\s+/i, '');
+    if (!trimmed) return '';
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) return String(Number(trimmed));
+    return trimmed.toLowerCase();
+}
+
+/**
+ * Строит карту «ключ тома → URL обложки» из ответа /api/manga/{slug}/covers.
+ * При нескольких записях на один том сохраняет первую; пустые и некорректные
+ * записи пропускаются.
+ * @param {?Array<object>} entries - Записи обложек томов от API.
+ * @param {'default'|'orig'} [quality='default'] - Предпочтительный размер обложки.
+ * @returns {Map<string, string>} Карта «нормализованный номер тома → URL».
+ */
+export function buildVolumeCoverMap(entries, quality = COVER_QUALITY_DEFAULT) {
+    const map = new Map();
+    if (!Array.isArray(entries)) return map;
+    const order = COVER_VARIANT_ORDER[quality] || COVER_VARIANT_ORDER[COVER_QUALITY_DEFAULT];
+
+    for (const entry of entries) {
+        const key = normalizeVolumeKey(entry?.info ?? entry?.volume);
+        if (!key || map.has(key)) continue;
+        const cover = entry?.cover;
+        const url = typeof cover === 'string'
+            ? cover.trim()
+            : order.map(variant => cover?.[variant]).find(val => typeof val === 'string' && val.trim())?.trim();
+        if (url) map.set(key, url);
+    }
+    return map;
+}
 
 /**
  * Подбирает допустимый формат изображений для выбранного формата книги
@@ -204,10 +253,11 @@ export class DownloadManager {
     _createDownloadState(options, service) {
         const { url, format = 'fb2', slug, serviceKey, controller = this.createController(),
             maxSizeMB = DEFAULT_MAX_SIZE_MB, maxChapters = 0, splitPages = true, fitFb2Images = false,
-            skipCompression = false, imageSettings = null } = options;
+            skipCompression = false, imageSettings = null, coverQuality = COVER_QUALITY_DEFAULT } = options;
         const downloadId = this.generateId();
         const { imageFit, compressionFormat, compressionQuality, grayscale, clampLevels, autoCrop } =
             resolveImageProcessing(format, fitFb2Images, skipCompression, imageSettings);
+        const normalizedCoverQuality = coverQuality === COVER_QUALITY_ORIG ? COVER_QUALITY_ORIG : COVER_QUALITY_DEFAULT;
         const state = {
             id: downloadId,
             service: service.name,
@@ -224,6 +274,8 @@ export class DownloadManager {
             grayscale,
             clampLevels,
             autoCrop,
+            coverQuality: normalizedCoverQuality,
+            volumeCovers: new Map(),
             status: 'initializing',
             progress: 0,
             controller,
@@ -237,7 +289,8 @@ export class DownloadManager {
             controller,
             settings: {
                 splitPages, imageFit, format, skipCompression,
-                compressionFormat, compressionQuality, grayscale, clampLevels, autoCrop
+                compressionFormat, compressionQuality, grayscale, clampLevels, autoCrop,
+                coverQuality: normalizedCoverQuality
             },
             onPageProgress: (done, total) => this.eventBus.emit('download:pages', { id: downloadId, done, total }),
             on429: () => this.updateStatus(downloadId, 'Ожидание разрешения от сервера...', state.progress)
@@ -440,8 +493,12 @@ export class DownloadManager {
             downloadState.mangaId = patched.id || null;
 
             this.updateStatus(downloadId, 'Загружаем обложку...', 7);
-            const coverPromise = this._fetchCoverBase64(service, patched.cover, downloadState.imageFit)
-                .then(cover => {
+            const covers = service.getCovers ? await service.getCovers(downloadState.slug) : [];
+            downloadState.volumeCovers = buildVolumeCoverMap(covers, downloadState.coverQuality);
+            const coverOpts = this._coverCompressOptions(downloadState);
+            const coverPromise = downloadState.volumeCovers.size > 0
+                ? null
+                : this._fetchCoverBase64(service, patched.cover, coverOpts).then(cover => {
                     downloadState.coverBase64 = cover;
                     return cover;
                 });
@@ -470,6 +527,26 @@ export class DownloadManager {
             this._stopKeepAlive(keepAlive);
             setTimeout(() => this.activeDownloads.delete(downloadId), 5000);
         }
+    }
+
+    /**
+     * Вычисляет параметры сжатия обложки. Обложки всегда остаются цветными
+     * в JPEG (совместимость со встроенной библиотекой читалок). Для режима
+     * «Оригинал (HD)» при включённом пережатии обложка вписывается в лимит
+     * пользователя либо в ORIG_COVER_MAX_FIT (чтобы не раздувать файлы).
+     * @param {object} downloadState - Состояние загрузки.
+     * @returns {?object} Опции для ImageCompressor.compress, либо null (без пережатия).
+     */
+    _coverCompressOptions(downloadState) {
+        if (downloadState.coverQuality !== COVER_QUALITY_ORIG) return downloadState.imageFit || null;
+        if (downloadState.skipCompression && !downloadState.imageFit) return null;
+        const box = downloadState.imageFit || ORIG_COVER_MAX_FIT;
+        return {
+            format: IMAGE_FORMAT_JPEG,
+            quality: downloadState.compressionQuality ?? DEFAULT_QUALITY_RATIO,
+            ...(box.maxWidth ? { maxWidth: box.maxWidth } : {}),
+            ...(box.maxHeight ? { maxHeight: box.maxHeight } : {})
+        };
     }
 
     /**
@@ -567,27 +644,64 @@ export class DownloadManager {
      * @param {object} downloadState - Текущее состояние загрузки.
      * @param {object} exporter - Экспортёр формата.
      * @param {object} manga - Нормализованные метаданные тайтла.
-     * @param {string|Promise<string>} coverBase64 - Обложка (или промис её фоновой загрузки).
+     * @param {?string|Promise<string>} coverBase64 - Обложка (или промис её фоновой загрузки),
+     * либо null для отложенной загрузки запасной обложки при работе с обложками томов.
+     * @param {?object} [service=null] - Экземпляр сервиса для загрузки обложек томов.
      * @returns {{enqueue: function(object[], *, number, number): void, done: function(): Promise<void>}}
      * Очередь сохранения: enqueue(пакет, том, номер части, прогресс) и done() — ожидание всех
      * сохранений, отклоняется первой ошибкой сохранения.
      */
-    _createBatchSaver(downloadState, exporter, manga, coverBase64) {
+    _createBatchSaver(downloadState, exporter, manga, coverBase64, service = null) {
         let chain = Promise.resolve();
-        let cover = null;
+        let fallbackCover = null;
         let failure = null;
+        const volumeCoverCache = new Map();
+        const coverOpts = this._coverCompressOptions(downloadState);
 
         /**
-         * Дожидается фоновой загрузки обложки (не дольше backgroundAttemptTimeoutMs).
+         * Дожидается фоновой (или отложенной) загрузки общей обложки тайтла
+         * (не дольше backgroundAttemptTimeoutMs).
          * @returns {Promise<string>} Обложка, либо пустая строка, если она так и не загрузилась.
          */
-        const resolveCover = async () => {
-            if (cover !== null) return cover;
-            const outcome = await waitWithDeadline(Promise.resolve(coverBase64),
+        const resolveFallbackCover = async () => {
+            if (fallbackCover !== null) return fallbackCover;
+            const pending = coverBase64 === null && service
+                ? this._fetchCoverBase64(service, manga.cover, coverOpts)
+                : Promise.resolve(coverBase64 || '');
+            const outcome = await waitWithDeadline(pending,
                 DEFERRED_SETTINGS.backgroundAttemptTimeoutMs, this._heldBack(downloadState));
             if (!outcome.done) log.warn('Cover is still not loaded, saving without it');
-            cover = outcome.done ? outcome.value : '';
-            return cover;
+            fallbackCover = outcome.done ? outcome.value : '';
+            if (fallbackCover && !downloadState.coverBase64) downloadState.coverBase64 = fallbackCover;
+            return fallbackCover;
+        };
+
+        /**
+         * Возвращает обложку для указанного тома: при наличии карты обложек томов
+         * загружает и кэширует обложку этого тома, а при её отсутствии или ошибке
+         * загрузки откатывается к общей обложке тайтла.
+         * @param {*} volume - Номер тома.
+         * @returns {Promise<string>} data-URL обложки или пустая строка.
+         */
+        const resolveCover = async (volume) => {
+            const key = normalizeVolumeKey(volume);
+            const volumeUrl = downloadState.volumeCovers?.get(key);
+            if (!volumeUrl || !service) return resolveFallbackCover();
+            if (volumeCoverCache.has(key)) return volumeCoverCache.get(key);
+
+            const outcome = await waitWithDeadline(
+                this._fetchCoverBase64(service, volumeUrl, coverOpts),
+                DEFERRED_SETTINGS.backgroundAttemptTimeoutMs, this._heldBack(downloadState));
+            const value = outcome.done ? outcome.value : '';
+            if (value) {
+                volumeCoverCache.set(key, value);
+                if (!downloadState.coverBase64) downloadState.coverBase64 = value;
+                return value;
+            }
+            log.warn(`Failed to load cover for volume ${volume}, falling back to default cover`);
+            const fallback = await resolveFallbackCover();
+            volumeCoverCache.set(key, fallback);
+            return fallback;
         };
 
         return {
@@ -598,7 +712,7 @@ export class DownloadManager {
                     await this._waitForDeferred(downloadState, batch);
                     this.updateStatus(downloadState.id,
                         `Сохранение тома ${volume}${partIndex > 1 ? `, часть ${partIndex}` : ''}...`, progress);
-                    const batchCover = await resolveCover();
+                    const batchCover = await resolveCover(volume);
                     const file = await exporter.export({ ...manga, name: manga.name + suffix }, batch, batchCover);
                     await this.saveFile(file.blob, file.filename);
                     this._releaseBatch(batch);
@@ -640,7 +754,7 @@ export class DownloadManager {
         const { id: downloadId } = downloadState;
         const maxSizeBytes = maxSizeMB * 1024 * 1024;
         const exporter = await this._createExporter(format);
-        const saver = this._createBatchSaver(downloadState, exporter, manga, coverBase64);
+        const saver = this._createBatchSaver(downloadState, exporter, manga, coverBase64, service);
         let currentBatch = [];
         let currentVolume = null;
         let volumePartIndex = 0;

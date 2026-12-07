@@ -19,6 +19,10 @@ function setupDOM() {
         <div id="maxSizeRow"><input id="settingsMaxSize" type="number" /></div>
         <div id="maxChaptersRow"><input id="settingsMaxChapters" type="number" /></div>
         <button id="saveMaxSizeBtn">Сохранить</button>
+        <select id="settingsCoverQuality">
+            <option value="default">Стандартные (~375px)</option>
+            <option value="orig">Оригинал (HD)</option>
+        </select>
         <input id="settingsSkipCompression" type="checkbox" />
         <div id="imageProcessingFields">
             <select id="settingsImageFormat">
@@ -184,6 +188,33 @@ describe('_renderPartLimitMode()', () => {
             .forEach(id => document.getElementById(id).remove());
         expect(() => SettingsController._renderPartLimitMode()).not.toThrow();
         expect(() => SettingsController._bindEvents()).not.toThrow();
+    });
+});
+
+describe('_renderCoverQuality()', () => {
+    it('returns early when element absent', () => {
+        document.getElementById('settingsCoverQuality').remove();
+        expect(() => SettingsController._renderCoverQuality()).not.toThrow();
+        expect(() => SettingsController._bindImageSettings()).not.toThrow();
+    });
+
+    it('defaults to "default", reflects stored "orig", persists change and stays enabled with skipCompression', () => {
+        SettingsController.init();
+        const select = document.getElementById('settingsCoverQuality');
+        expect(select.value).toBe('default');
+
+        localStorage.setItem('manga_parser_cover_quality', 'orig');
+        SettingsController._renderCoverQuality();
+        expect(select.value).toBe('orig');
+
+        select.value = 'default';
+        select.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_cover_quality')).toBe('default');
+
+        const skip = document.getElementById('settingsSkipCompression');
+        skip.checked = true;
+        skip.dispatchEvent(new Event('change'));
+        expect(select.disabled).toBe(false);
     });
 });
 
