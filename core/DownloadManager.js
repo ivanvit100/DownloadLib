@@ -530,23 +530,33 @@ export class DownloadManager {
     }
 
     /**
-     * Вычисляет параметры сжатия обложки. Обложки всегда остаются цветными
-     * в JPEG (совместимость со встроенной библиотекой читалок). Для режима
-     * «Оригинал (HD)» при включённом пережатии обложка вписывается в лимит
-     * пользователя либо в ORIG_COVER_MAX_FIT (чтобы не раздувать файлы).
+     * Вычисляет параметры обработки обложки с учётом настроек «Изображения»
+     * (формат, качество, габариты, Ч/Б, чистка уровней) и флага «Без пережатия картинок».
+     * Автообрезка полей к обложкам не применяется, чтобы сохранять их композицию.
+     * Для режима «Оригинал (HD)» при активном пережатии применяется пользовательский
+     * лимит габаритов либо ORIG_COVER_MAX_FIT, чтобы не раздувать файлы.
      * @param {object} downloadState - Состояние загрузки.
      * @returns {?object} Опции для ImageCompressor.compress, либо null (без пережатия).
      */
     _coverCompressOptions(downloadState) {
-        if (downloadState.coverQuality !== COVER_QUALITY_ORIG) return downloadState.imageFit || null;
-        if (downloadState.skipCompression && !downloadState.imageFit) return null;
-        const box = downloadState.imageFit || ORIG_COVER_MAX_FIT;
-        return {
-            format: IMAGE_FORMAT_JPEG,
-            quality: downloadState.compressionQuality ?? DEFAULT_QUALITY_RATIO,
-            ...(box.maxWidth ? { maxWidth: box.maxWidth } : {}),
-            ...(box.maxHeight ? { maxHeight: box.maxHeight } : {})
-        };
+        const {
+            coverQuality, skipCompression, imageFit, compressionFormat, compressionQuality, grayscale, clampLevels
+        } = downloadState;
+        if (skipCompression) return imageFit || null;
+
+        const format = compressionFormat || IMAGE_FORMAT_JPEG;
+        const quality = compressionQuality ?? DEFAULT_QUALITY_RATIO;
+        const isOrig = coverQuality === COVER_QUALITY_ORIG;
+        const box = imageFit || (isOrig ? ORIG_COVER_MAX_FIT : null);
+
+        const options = {};
+        if (box?.maxWidth) options.maxWidth = box.maxWidth;
+        if (box?.maxHeight) options.maxHeight = box.maxHeight;
+        if (isOrig || format !== IMAGE_FORMAT_JPEG) options.format = format;
+        if (isOrig || quality !== DEFAULT_QUALITY_RATIO) options.quality = quality;
+        if (grayscale) options.grayscale = true;
+        if (clampLevels) options.clampLevels = true;
+        return Object.keys(options).length > 0 ? options : null;
     }
 
     /**
