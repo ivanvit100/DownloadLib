@@ -59,7 +59,7 @@
                 <option value="image/png+gray4">PNG 4-bit (E-Ink Ч/Б)</option>
             </select>
         </div>
-        <div class="settings-row">
+        <div id="imageQualityRow" class="settings-row">
             <label class="settings-label" for="settingsImageQuality" title="Качество сжатия JPEG/WebP от 50 до 100 (по умолчанию 92)">Качество (%)</label>
             <input id="settingsImageQuality" type="number" class="settings-number-input" min="50" max="100" step="1">
         </div>
@@ -72,7 +72,7 @@
             </div>
             <div class="settings-hint">Пусто — исходный размер. Развороты вписываются с учётом ориентации</div>
         </div>
-        <div class="settings-row">
+        <div id="imageGrayscaleRow" class="settings-row">
             <label class="settings-label" for="settingsImageGrayscale" title="Преобразовывать страницы в оттенки серого для чёрно-белых читалок">Ч/Б (оттенки серого)</label>
             <input id="settingsImageGrayscale" type="checkbox" class="settings-checkbox">
         </div>

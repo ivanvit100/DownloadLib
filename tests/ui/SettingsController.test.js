@@ -26,10 +26,10 @@ function setupDOM() {
                 <option value="image/webp">WebP</option>
                 <option value="image/png+gray4">PNG 4-bit (E-Ink Ч/Б)</option>
             </select>
-            <input id="settingsImageQuality" type="number" />
+            <div id="imageQualityRow"><input id="settingsImageQuality" type="number" /></div>
             <input id="settingsImageMaxWidth" type="number" />
             <input id="settingsImageMaxHeight" type="number" />
-            <input id="settingsImageGrayscale" type="checkbox" />
+            <div id="imageGrayscaleRow"><input id="settingsImageGrayscale" type="checkbox" /></div>
             <input id="settingsImageClampLevels" type="checkbox" />
             <input id="settingsImageAutoCrop" type="checkbox" />
             <button id="saveImageSettingsBtn">Применить</button>
@@ -267,18 +267,20 @@ describe('image processing settings', () => {
         expect(localStorage.getItem('manga_parser_image_auto_crop')).toBe('true');
 
         const quality = document.getElementById('settingsImageQuality');
+        const qualityRow = document.getElementById('imageQualityRow');
+        const grayscaleRow = document.getElementById('imageGrayscaleRow');
         format.value = 'image/png+gray4';
         format.dispatchEvent(new Event('change'));
         expect(localStorage.getItem('manga_parser_image_format')).toBe('image/png+gray4');
-        expect(quality.disabled).toBe(true);
-        expect(grayscale.disabled).toBe(true);
+        expect(qualityRow.style.display).toBe('none');
+        expect(grayscaleRow.style.display).toBe('none');
         expect(clamp.disabled).toBe(false);
         expect(crop.disabled).toBe(false);
 
         format.value = 'image/jpeg';
         format.dispatchEvent(new Event('change'));
-        expect(quality.disabled).toBe(false);
-        expect(grayscale.disabled).toBe(false);
+        expect(qualityRow.style.display).toBe('');
+        expect(grayscaleRow.style.display).toBe('');
         const maxW = document.getElementById('settingsImageMaxWidth');
         const maxH = document.getElementById('settingsImageMaxHeight');
         quality.value = '40';
