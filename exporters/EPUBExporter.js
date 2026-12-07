@@ -52,7 +52,8 @@ export class EPUBExporter extends BaseExporter {
 
             if (chapter.content && Array.isArray(chapter.content)) {
                 for (const block of chapter.content) {
-                    if (block.type === 'image' && block.data && block.data.base64) {
+                    if (block.type !== 'image') continue;
+                    if (block.data && block.data.base64) {
                         imageCounter += 1;
                         const imageId = `image${imageCounter}`;
                         const contentType = block.data.contentType || 'image/jpeg';
