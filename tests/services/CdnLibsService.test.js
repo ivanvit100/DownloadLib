@@ -354,6 +354,28 @@ describe('CdnLibsService.processChapterContent', () => {
         expect(blocks).toMatchObject([{ type: 'image', data: { base64: 'RAW', contentType: 'image/png' } }]);
     });
 
+    it('Forwards grayscale, clampLevels, autoCrop and format from processChapterContent to ImageCompressor', async () => {
+        await service().processChapterContent([], null, {
+            chapterMeta: { pages: pages(1) },
+            compressionFormat: 'image/png+gray4',
+            compressionQuality: 0.85,
+            imageFit: { maxWidth: 1264, maxHeight: 1680, matchOrientation: true },
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        });
+        expect(ImageCompressor.process).toHaveBeenCalledWith('RAW', 'image/png', expect.objectContaining({
+            format: 'image/png+gray4',
+            quality: 0.85,
+            maxWidth: 1264,
+            maxHeight: 1680,
+            matchOrientation: true,
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        }));
+    });
+
     it('Still updates a status element passed by old callers', async () => {
         const status = { textContent: '' };
         await service().processChapterContent([], status, { chapterMeta: { pages: pages(2) } });

@@ -270,7 +270,9 @@ export class CdnLibsService extends BaseService {
             imageFit: opts.imageFit || null,
             splitLongImages: opts.splitLongImages !== false,
             skipCompression: !!opts.skipCompression,
-            grayscale: !!opts.grayscale
+            grayscale: !!opts.grayscale,
+            clampLevels: !!opts.clampLevels,
+            autoCrop: !!opts.autoCrop
         };
 
         const cache = new Map();
