@@ -20,6 +20,17 @@ function setupDOM() {
         <div id="maxChaptersRow"><input id="settingsMaxChapters" type="number" /></div>
         <button id="saveMaxSizeBtn">Сохранить</button>
         <input id="settingsSkipCompression" type="checkbox" />
+        <div id="imageProcessingFields">
+            <select id="settingsImageFormat">
+                <option value="image/jpeg">JPEG</option>
+                <option value="image/webp">WebP</option>
+            </select>
+            <input id="settingsImageQuality" type="number" />
+            <input id="settingsImageMaxWidth" type="number" />
+            <input id="settingsImageMaxHeight" type="number" />
+            <input id="settingsImageGrayscale" type="checkbox" />
+            <button id="saveImageSettingsBtn">Применить</button>
+        </div>
         <input id="settingsFitFb2Images" type="checkbox" />
         <div id="imageServersSection" style="display:none"><div id="imageServersList"></div></div>
         <button id="rangeModeChapters" class="settings-toggle-btn" data-mode="chapters"></button>
@@ -188,6 +199,87 @@ describe('_renderSkipCompression()', () => {
         localStorage.setItem('manga_parser_skip_compression', 'true');
         SettingsController._renderSkipCompression();
         expect(document.getElementById('settingsSkipCompression').checked).toBe(true);
+        expect(document.getElementById('imageProcessingFields').classList.contains('is-disabled')).toBe(true);
+        expect(document.getElementById('settingsImageFormat').disabled).toBe(true);
+        expect(document.getElementById('saveImageSettingsBtn').disabled).toBe(true);
+    });
+});
+
+describe('image processing settings', () => {
+    it('renders defaults and stored values and handles missing elements', () => {
+        SettingsController._renderImageSettings();
+        expect(document.getElementById('settingsImageFormat').value).toBe('image/jpeg');
+        expect(document.getElementById('settingsImageQuality').value).toBe('92');
+        expect(document.getElementById('settingsImageMaxWidth').value).toBe('');
+        expect(document.getElementById('settingsImageMaxHeight').value).toBe('');
+        expect(document.getElementById('settingsImageGrayscale').checked).toBe(false);
+
+        localStorage.setItem('manga_parser_image_format', 'image/webp');
+        localStorage.setItem('manga_parser_image_quality', '85');
+        localStorage.setItem('manga_parser_image_max_width', '1264');
+        localStorage.setItem('manga_parser_image_max_height', '1680');
+        localStorage.setItem('manga_parser_image_grayscale', 'true');
+
+        SettingsController._renderImageSettings();
+        expect(document.getElementById('settingsImageFormat').value).toBe('image/webp');
+        expect(document.getElementById('settingsImageQuality').value).toBe('85');
+        expect(document.getElementById('settingsImageMaxWidth').value).toBe('1264');
+        expect(document.getElementById('settingsImageMaxHeight').value).toBe('1680');
+        expect(document.getElementById('settingsImageGrayscale').checked).toBe(true);
+
+        document.getElementById('imageProcessingFields').remove();
+        expect(() => SettingsController._renderImageSettings()).not.toThrow();
+        expect(() => SettingsController._saveImageNumericSettings()).not.toThrow();
+        expect(() => SettingsController._bindImageSettings()).not.toThrow();
+    });
+
+    it('persists format, grayscale, quality and dimensions, and toggles disabled state with skipCompression', () => {
+        vi.useFakeTimers();
+        SettingsController.init();
+
+        const format = document.getElementById('settingsImageFormat');
+        format.value = 'image/webp';
+        format.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_format')).toBe('image/webp');
+
+        const grayscale = document.getElementById('settingsImageGrayscale');
+        grayscale.checked = true;
+        grayscale.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_grayscale')).toBe('true');
+
+        const quality = document.getElementById('settingsImageQuality');
+        const maxW = document.getElementById('settingsImageMaxWidth');
+        const maxH = document.getElementById('settingsImageMaxHeight');
+        quality.value = '40';
+        maxW.value = '1264';
+        maxH.value = '0';
+        quality.dispatchEvent(new Event('change'));
+        expect(quality.value).toBe('50');
+        expect(localStorage.getItem('manga_parser_image_quality')).toBe('50');
+        expect(localStorage.getItem('manga_parser_image_max_width')).toBe('1264');
+        expect(localStorage.getItem('manga_parser_image_max_height')).toBe('');
+
+        const saveBtn = document.getElementById('saveImageSettingsBtn');
+        maxH.value = '1680';
+        saveBtn.click();
+        expect(localStorage.getItem('manga_parser_image_max_height')).toBe('1680');
+        expect(saveBtn.textContent).toBe('✓ Сохранено');
+        expect(saveBtn.disabled).toBe(true);
+        vi.advanceTimersByTime(1500);
+        expect(saveBtn.textContent).toBe('Применить');
+        expect(saveBtn.disabled).toBe(false);
+
+        const skip = document.getElementById('settingsSkipCompression');
+        skip.checked = true;
+        skip.dispatchEvent(new Event('change'));
+        expect(document.getElementById('imageProcessingFields').classList.contains('is-disabled')).toBe(true);
+        expect(format.disabled).toBe(true);
+        expect(saveBtn.disabled).toBe(true);
+
+        skip.checked = false;
+        skip.dispatchEvent(new Event('change'));
+        expect(document.getElementById('imageProcessingFields').classList.contains('is-disabled')).toBe(false);
+        expect(format.disabled).toBe(false);
     });
 });
 

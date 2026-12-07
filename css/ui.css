@@ -627,6 +627,33 @@ input[type="number"] {
     border-color: var(--primary-color);
     box-shadow: 0 0 5px var(--primary-color);
 }
+.settings-image-fields {
+    transition: opacity 0.2s ease;
+}
+.settings-image-fields.is-disabled {
+    opacity: 0.45;
+}
+.settings-image-fields.is-disabled input,
+.settings-image-fields.is-disabled select,
+.settings-image-fields.is-disabled button {
+    cursor: not-allowed;
+}
+.settings-resolution-row {
+    flex-wrap: wrap;
+    gap: 4px;
+}
+.settings-resolution-inputs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.settings-dim-input {
+    width: 68px;
+}
+.settings-dim-sep {
+    color: #888;
+    font-size: 13px;
+}
 .settings-toggle-group {
     display: flex;
     border: 1px solid #444;

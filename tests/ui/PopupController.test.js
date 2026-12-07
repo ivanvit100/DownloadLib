@@ -260,14 +260,31 @@ describe('PopupController', () => {
         );
     });
 
-    it('startDownload forwards skipCompression when enabled in localStorage', async () => {
+    it('startDownload forwards skipCompression and imageSettings from localStorage', async () => {
         const controller = new PopupController();
-        global.localStorage.getItem = vi.fn((key) => key === 'manga_parser_skip_compression' ? 'true' : null);
+        const stored = {
+            manga_parser_skip_compression: 'true',
+            manga_parser_image_format: 'image/webp',
+            manga_parser_image_quality: '85',
+            manga_parser_image_max_width: '1264',
+            manga_parser_image_max_height: '1680',
+            manga_parser_image_grayscale: 'true'
+        };
+        global.localStorage.getItem = vi.fn((key) => stored[key] ?? null);
         controller.currentSlug = 'slug';
         controller.currentServiceKey = 'mangalib';
         await controller.startDownload();
         expect(controller.downloadManager.startDownload).toHaveBeenCalledWith(
-            expect.objectContaining({ skipCompression: true })
+            expect.objectContaining({
+                skipCompression: true,
+                imageSettings: {
+                    format: 'image/webp',
+                    quality: 85,
+                    maxWidth: 1264,
+                    maxHeight: 1680,
+                    grayscale: true
+                }
+            })
         );
     });
 

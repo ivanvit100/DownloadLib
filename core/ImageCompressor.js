@@ -40,28 +40,55 @@ function splitPlan(width, height, splitAspect, maxPartHeight) {
 }
 
 /**
+ * Вычисляет итоговые размеры вписанного изображения (без увеличения).
+ * При matchOrientation=true и обоих конечных габаритах поворачивает рамку
+ * под ориентацию исходного изображения, чтобы альбомные развороты не сжимались
+ * вдвое по высоте при портретном ограничении экрана читалки.
+ * @param {number} width - Исходная ширина.
+ * @param {number} height - Исходная высота.
+ * @param {number} maxWidth - Максимальная ширина (Infinity — без ограничения).
+ * @param {number} maxHeight - Максимальная высота (Infinity — без ограничения).
+ * @param {boolean} matchOrientation - Согласовывать ориентацию рамки с изображением.
+ * @returns {{outWidth: number, outHeight: number}} Итоговые габариты в пикселях.
+ */
+function fitBox(width, height, maxWidth, maxHeight, matchOrientation) {
+    let boxWidth = maxWidth;
+    let boxHeight = maxHeight;
+    if (matchOrientation && Number.isFinite(boxWidth) && Number.isFinite(boxHeight) &&
+        width !== height && boxWidth !== boxHeight && (width > height) !== (boxWidth > boxHeight))
+        [boxWidth, boxHeight] = [boxHeight, boxWidth];
+    const scale = Math.min(1, boxWidth / width, boxHeight / height);
+    return {
+        outWidth: Math.max(1, Math.round(width * scale)),
+        outHeight: Math.max(1, Math.round(height * scale))
+    };
+}
+
+/**
  * Утилита обработки изображений: декодирует один раз через createImageBitmap,
- * вписывает в габариты, режет длинные изображения на части и кодирует каждую часть
- * один раз через OffscreenCanvas.convertToBlob. Не использует document и не
- * блокирует главный поток кодированием.
+ * вписывает в габариты, режет длинные изображения на части, при необходимости
+ * переводит в оттенки серого и кодирует каждую часть один раз через
+ * OffscreenCanvas.convertToBlob. Не использует document и не блокирует
+ * главный поток кодированием.
  */
 export class ImageCompressor {
     /**
      * Обрабатывает изображение: при необходимости режет его по высоте на части,
-     * вписывает каждую часть в габариты (без увеличения) и перекодирует.
-     * Если изображение не удалось декодировать, возвращает его без изменений.
+     * вписывает каждую часть в габариты (без увеличения), при необходимости
+     * обесцвечивает и перекодирует. Если изображение не удалось декодировать,
+     * возвращает его без изменений.
      * @param {string} base64 - Исходное изображение в base64 (без префикса data:).
      * @param {string} contentType - MIME-тип исходного изображения.
      * @param {{maxWidth?: number, maxHeight?: number, splitAspect?: ?number,
-     * maxPartHeight?: number, format?: string, quality?: number}} [options] - Габариты,
-     * в которые вписывается каждая часть; правило нарезки (см. splitPlan; без
-     * splitAspect и maxPartHeight изображение не режется); формат и качество кодирования.
+     * maxPartHeight?: number, format?: string, quality?: number, grayscale?: boolean,
+     * matchOrientation?: boolean}} [options] - Габариты, правило нарезки (см. splitPlan),
+     * формат, качество, режим Ч/Б и согласование ориентации рамки для целых страниц.
      * @returns {Promise<{base64: string, contentType: string}[]>} Части изображения
      * (одна, если нарезка не потребовалась).
      */
     static async process(base64, contentType, {
         maxWidth = Infinity, maxHeight = Infinity, splitAspect = null, maxPartHeight = Infinity,
-        format = 'image/jpeg', quality = 0.92
+        format = 'image/jpeg', quality = 0.92, grayscale = false, matchOrientation = false
     } = {}) {
         let bitmap;
         try {
@@ -77,17 +104,17 @@ export class ImageCompressor {
             if (parts.length > 1)
                 log.debug(`Split ${width}x${height} image into ${parts.length} parts`);
 
+            const adaptOrientation = matchOrientation && parts.length === 1;
             const result = [];
             for (const { y, h } of parts) {
-                const scale = Math.min(1, maxWidth / width, maxHeight / h);
-                const outWidth = Math.max(1, Math.round(width * scale));
-                const outHeight = Math.max(1, Math.round(h * scale));
+                const { outWidth, outHeight } = fitBox(width, h, maxWidth, maxHeight, adaptOrientation);
                 const canvas = new OffscreenCanvas(outWidth, outHeight);
                 const ctx = canvas.getContext('2d');
                 if (format === 'image/jpeg') {
                     ctx.fillStyle = '#ffffff';
                     ctx.fillRect(0, 0, outWidth, outHeight);
                 }
+                if (grayscale) ctx.filter = 'grayscale(100%)';
                 ctx.imageSmoothingQuality = 'high';
                 ctx.drawImage(bitmap, 0, y, width, h, 0, 0, outWidth, outHeight);
                 const blob = await canvas.convertToBlob({ type: format, quality });
@@ -101,18 +128,20 @@ export class ImageCompressor {
 
     /**
      * Перекодирует изображение с заданным качеством/форматом, при необходимости
-     * пропорционально уменьшая его (не увеличивая) до габаритов. Без нарезки.
-     * При ошибке декодирования возвращает исходное изображение без изменений.
+     * пропорционально уменьшая его (не увеличивая) до габаритов и переводя в Ч/Б.
+     * Без нарезки. При ошибке декодирования возвращает исходное изображение без изменений.
      * @param {string} base64 - Исходное содержимое изображения в base64 (без префикса data:).
      * @param {string} contentType - MIME-тип исходного изображения.
-     * @param {{quality?: number, format?: string, maxWidth?: number, maxHeight?: number}} [options]
-     * Качество сжатия (0-1), целевой MIME-тип и необязательные габариты.
+     * @param {{quality?: number, format?: string, maxWidth?: number, maxHeight?: number,
+     * grayscale?: boolean, matchOrientation?: boolean}} [options] - Параметры сжатия и ресайза.
      * @returns {Promise<{base64: string, contentType: string}>} Сжатое (или исходное
      * при ошибке) содержимое изображения и его MIME-тип.
      */
     static async compress(base64, contentType, options = {}) {
-        const { quality, format, maxWidth, maxHeight } = options;
-        const [image] = await ImageCompressor.process(base64, contentType, { quality, format, maxWidth, maxHeight });
+        const { quality, format, maxWidth, maxHeight, grayscale, matchOrientation } = options;
+        const [image] = await ImageCompressor.process(base64, contentType, {
+            quality, format, maxWidth, maxHeight, grayscale, matchOrientation
+        });
         return image;
     }
 }

@@ -22,10 +22,6 @@
 <div class="settings-section">
     <div class="settings-section-title">Файлы</div>
     <div class="settings-row">
-        <label class="settings-label" for="settingsSkipCompression" title="Сохранять оригиналы страниц с сервера без повторного сжатия (отключает нарезку длинных страниц)">Без пережатия картинок</label>
-        <input id="settingsSkipCompression" type="checkbox" class="settings-checkbox">
-    </div>
-    <div class="settings-row">
         <label class="settings-label" for="settingsFitFb2Images" title="Нужно для Okular: иначе крупные изображения разрезаются на несколько страниц. Снижает чёткость в других читалках">Вписывать картинки FB2 в страницу</label>
         <input id="settingsFitFb2Images" type="checkbox" class="settings-checkbox">
     </div>
@@ -46,6 +42,41 @@
         <input id="settingsMaxChapters" type="number" class="settings-number-input" min="1" max="9999" step="1">
     </div>
     <button id="saveMaxSizeBtn" class="settings-btn-outline">Применить</button>
+</div>
+
+<div class="settings-section">
+    <div class="settings-section-title">Изображения</div>
+    <div class="settings-row">
+        <label class="settings-label" for="settingsSkipCompression" title="Сохранять оригиналы страниц с сервера без повторного сжатия (отключает ресайз и нарезку длинных страниц)">Без пережатия картинок</label>
+        <input id="settingsSkipCompression" type="checkbox" class="settings-checkbox">
+    </div>
+    <div id="imageProcessingFields" class="settings-image-fields">
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageFormat">Формат сжатия</label>
+            <select id="settingsImageFormat" class="settings-select">
+                <option value="image/jpeg">JPEG</option>
+                <option value="image/webp">WebP (CBZ / ZIP)</option>
+            </select>
+        </div>
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageQuality" title="Качество сжатия JPEG/WebP от 50 до 100 (по умолчанию 92)">Качество (%)</label>
+            <input id="settingsImageQuality" type="number" class="settings-number-input" min="50" max="100" step="1">
+        </div>
+        <div class="settings-row settings-resolution-row">
+            <label class="settings-label" for="settingsImageMaxWidth" title="Максимальные ширина и высота страницы в пикселях (пусто — без ограничения). Развороты вписываются с учётом ориентации">Макс. разрешение</label>
+            <div class="settings-resolution-inputs">
+                <input id="settingsImageMaxWidth" type="number" class="settings-number-input settings-dim-input" min="100" max="10000" step="1" placeholder="Ш" aria-label="Максимальная ширина (px)">
+                <span class="settings-dim-sep">×</span>
+                <input id="settingsImageMaxHeight" type="number" class="settings-number-input settings-dim-input" min="100" max="10000" step="1" placeholder="В" aria-label="Максимальная высота (px)">
+            </div>
+            <div class="settings-hint">Пусто — исходный размер. Развороты вписываются с учётом ориентации</div>
+        </div>
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageGrayscale" title="Преобразовывать страницы в оттенки серого для чёрно-белых читалок">Ч/Б (оттенки серого)</label>
+            <input id="settingsImageGrayscale" type="checkbox" class="settings-checkbox">
+        </div>
+        <button id="saveImageSettingsBtn" class="settings-btn-outline">Применить</button>
+    </div>
 </div>
 
 <div id="imageServersSection" class="settings-section" style="display:none">

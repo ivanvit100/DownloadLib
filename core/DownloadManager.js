@@ -18,7 +18,10 @@ import { MangaPatcher } from './MangaPatcher.js';
 import { PORT_KEEP_ALIVE } from './MessageTypes.js';
 import { PluginManager } from './PluginManager.js';
 import { sanitizeFilename } from './TextUtils.js';
-import { DEFAULT_MAX_SIZE_MB } from './UserSettings.js';
+import {
+    DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_SIZE_MB, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_WEBP,
+    normalizeImageDimension, normalizeImageQuality
+} from './UserSettings.js';
 import { ExporterRegistry } from '../exporters/ExporterRegistry.js';
 import { extractSlug } from '../services/ServiceHosts.js';
 import { serviceRegistry } from '../services/ServiceRegistry.js';
@@ -31,6 +34,65 @@ const log = createLogger('DownloadManager');
  * не помещающиеся по высоте; запас по высоте — на отступы абзаца и строки.
  */
 const FB2_IMAGE_FIT = { maxWidth: 560, maxHeight: 740 };
+
+/** Форматы книг, требующие JPEG-изображений (WebP не поддерживается их спецификацией/читалками). */
+const JPEG_ONLY_FORMATS = new Set(['pdf', 'mobi', 'fb2', 'epub']);
+
+/** Качество сжатия изображений по умолчанию (доля 0..1). */
+const DEFAULT_QUALITY_RATIO = DEFAULT_IMAGE_QUALITY / 100;
+
+/**
+ * Вычисляет итоговые параметры обработки изображений для загрузки с учётом
+ * формата книги, опции вписывания FB2, флага «без пережатия» и пользовательских
+ * настроек конвертации (формат, качество, макс. разрешение, Ч/Б).
+ * @param {string} format - Формат экспорта ('cbz', 'fb2', 'pdf', …).
+ * @param {boolean} fitFb2Images - Вписывать изображения FB2 в страницу (Okular).
+ * @param {boolean} skipCompression - Сохранять оригиналы с сервера без пережатия.
+ * @param {?{format?: string, quality?: number, maxWidth?: number, maxHeight?: number,
+ * grayscale?: boolean}} imageSettings - Пользовательские настройки обработки изображений.
+ * @returns {{imageFit: ?object, compressionFormat: string, compressionQuality: number,
+ * grayscale: boolean}} Нормализованные параметры обработки изображений.
+ */
+function resolveImageProcessing(format, fitFb2Images, skipCompression, imageSettings) {
+    const fb2Fit = fitFb2Images && format === 'fb2';
+    if (skipCompression || !imageSettings) {
+        return {
+            imageFit: fb2Fit ? FB2_IMAGE_FIT : null,
+            compressionFormat: IMAGE_FORMAT_JPEG,
+            compressionQuality: DEFAULT_QUALITY_RATIO,
+            grayscale: false
+        };
+    }
+
+    const userW = normalizeImageDimension(imageSettings.maxWidth);
+    const userH = normalizeImageDimension(imageSettings.maxHeight);
+    let imageFit = null;
+    if (fb2Fit) {
+        imageFit = {
+            maxWidth: userW ? Math.min(FB2_IMAGE_FIT.maxWidth, userW) : FB2_IMAGE_FIT.maxWidth,
+            maxHeight: userH ? Math.min(FB2_IMAGE_FIT.maxHeight, userH) : FB2_IMAGE_FIT.maxHeight
+        };
+    } else if (userW || userH) {
+        imageFit = {
+            ...(userW ? { maxWidth: userW } : {}),
+            ...(userH ? { maxHeight: userH } : {}),
+            matchOrientation: true
+        };
+    }
+
+    let compressionFormat = imageSettings.format === IMAGE_FORMAT_WEBP ? IMAGE_FORMAT_WEBP : IMAGE_FORMAT_JPEG;
+    if (compressionFormat === IMAGE_FORMAT_WEBP && JPEG_ONLY_FORMATS.has(String(format).toLowerCase())) {
+        log.debug(`Format "${format}" requires JPEG images, falling back from WebP`);
+        compressionFormat = IMAGE_FORMAT_JPEG;
+    }
+
+    return {
+        imageFit,
+        compressionFormat,
+        compressionQuality: normalizeImageQuality(imageSettings.quality) / 100,
+        grayscale: !!imageSettings.grayscale
+    };
+}
 
 /** Наибольшая длина имени сохраняемого файла вместе с расширением. */
 const MAX_FILENAME_LENGTH = 200;
@@ -113,9 +175,10 @@ export class DownloadManager {
     _createDownloadState(options, service) {
         const { url, format = 'fb2', slug, serviceKey, controller = this.createController(),
             maxSizeMB = DEFAULT_MAX_SIZE_MB, maxChapters = 0, splitPages = true, fitFb2Images = false,
-            skipCompression = false } = options;
+            skipCompression = false, imageSettings = null } = options;
         const downloadId = this.generateId();
-        const imageFit = fitFb2Images && format === 'fb2' ? FB2_IMAGE_FIT : null;
+        const { imageFit, compressionFormat, compressionQuality, grayscale } = resolveImageProcessing(
+            format, fitFb2Images, skipCompression, imageSettings);
         const state = {
             id: downloadId,
             service: service.name,
@@ -127,6 +190,9 @@ export class DownloadManager {
             splitPages,
             imageFit,
             skipCompression,
+            compressionFormat,
+            compressionQuality,
+            grayscale,
             status: 'initializing',
             progress: 0,
             controller,
@@ -138,7 +204,10 @@ export class DownloadManager {
         };
         state.ctx = new DownloadContext({
             controller,
-            settings: { splitPages, imageFit, format, skipCompression },
+            settings: {
+                splitPages, imageFit, format, skipCompression,
+                compressionFormat, compressionQuality, grayscale
+            },
             onPageProgress: (done, total) => this.eventBus.emit('download:pages', { id: downloadId, done, total }),
             on429: () => this.updateStatus(downloadId, 'Ожидание разрешения от сервера...', state.progress)
         });
@@ -636,7 +705,12 @@ export class DownloadManager {
             mangaId: downloadState.mangaId,
             splitLongImages: downloadState.splitPages && downloadState.format !== 'simple',
             imageFit: downloadState.imageFit,
-            ...(downloadState.skipCompression ? { skipCompression: true } : {})
+            ...(downloadState.skipCompression ? { skipCompression: true } : {}),
+            ...(downloadState.compressionFormat && downloadState.compressionFormat !== IMAGE_FORMAT_JPEG
+                ? { compressionFormat: downloadState.compressionFormat } : {}),
+            ...(downloadState.compressionQuality != null && downloadState.compressionQuality !== DEFAULT_QUALITY_RATIO
+                ? { compressionQuality: downloadState.compressionQuality } : {}),
+            ...(downloadState.grayscale ? { grayscale: true } : {})
         });
         return {
             title: this._chapterTitle(chapter),
