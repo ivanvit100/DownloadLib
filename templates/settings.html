@@ -56,6 +56,7 @@
             <select id="settingsImageFormat" class="settings-select">
                 <option value="image/jpeg">JPEG</option>
                 <option value="image/webp">WebP (CBZ / ZIP)</option>
+                <option value="image/png+gray4">PNG 4-bit (E-Ink Ч/Б)</option>
             </select>
         </div>
         <div class="settings-row">
@@ -74,6 +75,14 @@
         <div class="settings-row">
             <label class="settings-label" for="settingsImageGrayscale" title="Преобразовывать страницы в оттенки серого для чёрно-белых читалок">Ч/Б (оттенки серого)</label>
             <input id="settingsImageGrayscale" type="checkbox" class="settings-checkbox">
+        </div>
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageClampLevels" title="Прижимать шум сканов у чёрного (≤10 → 0) и белого (≥245 → 255) для чистого фона и меньшего веса на E-Ink">Чистка уровней (E-Ink)</label>
+            <input id="settingsImageClampLevels" type="checkbox" class="settings-checkbox">
+        </div>
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageAutoCrop" title="Автоматически обрезать пустые белые поля по краям страниц манги до ресайза">Обрезать белые поля</label>
+            <input id="settingsImageAutoCrop" type="checkbox" class="settings-checkbox">
         </div>
         <button id="saveImageSettingsBtn" class="settings-btn-outline">Применить</button>
     </div>

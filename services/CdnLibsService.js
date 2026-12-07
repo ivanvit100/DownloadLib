@@ -166,7 +166,8 @@ export class CdnLibsService extends BaseService {
      */
     _processFetchedPage({ response, server, isFallback }, {
         compressionFormat = 'image/jpeg', compressionQuality = 0.92, imageFit = null,
-        splitLongImages = false, skipCompression = false, grayscale = false
+        splitLongImages = false, skipCompression = false, grayscale = false,
+        clampLevels = false, autoCrop = false
     }) {
         const contentType = response.contentType || 'image/jpeg';
         const bypassCompression = !imageFit && (skipCompression || (!isFallback && server.compress === false));
@@ -179,6 +180,8 @@ export class CdnLibsService extends BaseService {
             quality: compressionQuality,
             ...imageFit,
             ...(grayscale ? { grayscale: true } : {}),
+            ...(clampLevels ? { clampLevels: true } : {}),
+            ...(autoCrop ? { autoCrop: true } : {}),
             ...(split ? { splitAspect: PAGE_ASPECT, maxPartHeight: this.config.maxImageHeight || Infinity } : {})
         });
     }

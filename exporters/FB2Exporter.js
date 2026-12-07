@@ -160,7 +160,7 @@ export class FB2Exporter extends BaseExporter {
      * @param {?string} coverBase64 - Обложка тайтла в base64 (наличие влияет на coverpage).
      * @yields {string} Строки XML-разметки FB2.
      */
-    *_yieldDescriptionBlock(manga, coverBase64) {
+    *_yieldDescriptionBlock(manga, coverBase64, coverId) {
         yield '  <title-info>\n';
         yield `    <genre>prose</genre>\n`;
         yield this.createAuthors(manga.authors);
@@ -169,7 +169,7 @@ export class FB2Exporter extends BaseExporter {
             yield `    <annotation><p>${this.escapeXml(manga.summary)}</p></annotation>\n`;
         if (coverBase64) {
             yield '    <coverpage>\n';
-            yield '      <image l:href="#cover.jpg"/>\n';
+            yield `      <image l:href="#${coverId}"/>\n`;
             yield '    </coverpage>\n';
         }
         yield `    <lang>ru</lang>\n`;
@@ -202,8 +202,12 @@ export class FB2Exporter extends BaseExporter {
         yield '<?xml version="1.0" encoding="utf-8"?>\n';
         yield `<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink">\n`;
 
+        const isPngCover = typeof coverBase64 === 'string' && /^data:image\/png\b/i.test(coverBase64);
+        const coverId = isPngCover ? 'cover.png' : 'cover.jpg';
+        const coverMime = isPngCover ? 'image/png' : 'image/jpeg';
+
         yield '<description>\n';
-        yield* this._yieldDescriptionBlock(manga, coverBase64);
+        yield* this._yieldDescriptionBlock(manga, coverBase64, coverId);
         yield '</description>\n';
 
         const binaries = [];
@@ -211,7 +215,7 @@ export class FB2Exporter extends BaseExporter {
 
         if (coverBase64) {
             const base64Data = coverBase64.includes(',') ? coverBase64.split(',')[1] : coverBase64;
-            binaries.push(`<binary id="cover.jpg" content-type="image/jpeg">${base64Data}</binary>\n`);
+            binaries.push(`<binary id="${coverId}" content-type="${coverMime}">${base64Data}</binary>\n`);
         }
 
         for (const chapter of chapters) {
@@ -232,7 +236,7 @@ export class FB2Exporter extends BaseExporter {
         if (coverBase64) {
             yield '  <section>\n';
             yield '    <title><p>Обложка</p></title>\n';
-            yield '    <p><image l:href="#cover.jpg"/></p>\n';
+            yield `    <p><image l:href="#${coverId}"/></p>\n`;
             yield '  </section>\n';
         }
 

@@ -403,7 +403,9 @@ export class RanobeLibService extends BaseService {
             format: opts.compressionFormat || 'image/jpeg',
             quality: opts.compressionQuality || 0.92,
             ...opts.imageFit,
-            ...(opts.grayscale ? { grayscale: true } : {})
+            ...(opts.grayscale ? { grayscale: true } : {}),
+            ...(opts.clampLevels ? { clampLevels: true } : {}),
+            ...(opts.autoCrop ? { autoCrop: true } : {})
         };
 
         const slots = [];

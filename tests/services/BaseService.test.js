@@ -570,13 +570,17 @@ describe('BaseService.fetchChapterBlocks', () => {
             skipCompression: true,
             compressionFormat: 'image/webp',
             compressionQuality: 0.85,
-            grayscale: true
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
         });
         expect(opts).toMatchObject({
             skipCompression: true,
             compressionFormat: 'image/webp',
             compressionQuality: 0.85,
-            grayscale: true
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
         });
     });
 });

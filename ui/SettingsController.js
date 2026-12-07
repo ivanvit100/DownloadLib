@@ -11,11 +11,12 @@ import { collectDiagnostics, formatDiagnostics } from '../core/Diagnostics.js';
 import { PluginManager } from '../core/PluginManager.js';
 import { RateLimitClient } from '../core/RateLimitClient.js';
 import {
-    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, IMAGE_FORMAT_KEY, IMAGE_GRAYSCALE_KEY,
-    IMAGE_MAX_HEIGHT_KEY, IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY,
-    MAX_SIZE_KEY, normalizeImageDimension, normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY,
-    PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readImageSettings, readPartLimitMode,
-    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
+    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY,
+    IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY, IMAGE_MAX_WIDTH_KEY,
+    IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY, normalizeImageDimension,
+    normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS,
+    RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readImageSettings, readPartLimitMode, readRangeMode, readSkipCompression,
+    settingsStorage, SKIP_COMPRESSION_KEY
 } from '../core/UserSettings.js';
 import { serviceRegistry } from '../services/ServiceRegistry.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
@@ -30,9 +31,12 @@ const PART_LIMIT_BUTTONS = { [PART_LIMIT_SIZE]: 'partLimitSize', [PART_LIMIT_CHA
 
 /** Идентификаторы полей обработки изображений, отключаемых при «Без пережатия». */
 const IMAGE_PROCESSING_CONTROL_IDS = [
-    'settingsImageFormat', 'settingsImageQuality', 'settingsImageMaxWidth',
-    'settingsImageMaxHeight', 'settingsImageGrayscale', 'saveImageSettingsBtn'
+    'settingsImageFormat', 'settingsImageQuality', 'settingsImageMaxWidth', 'settingsImageMaxHeight',
+    'settingsImageGrayscale', 'settingsImageClampLevels', 'settingsImageAutoCrop', 'saveImageSettingsBtn'
 ];
+
+/** Поля, не используемые для 4-битного ч/б PNG без потерь (качество % и отдельный флаг Ч/Б). */
+const GRAY4_DISABLED_CONTROL_IDS = new Set(['settingsImageQuality', 'settingsImageGrayscale']);
 
 /**
  * Синглтон-контроллер экрана настроек расширения.
@@ -124,25 +128,28 @@ export const SettingsController = {
 
     /**
      * Включает или блокирует поля конвертации изображений в зависимости от
-     * состояния флага «Без пережатия картинок».
+     * состояния флага «Без пережатия картинок» и выбранного формата (для 4-bit PNG
+     * поля «Качество %» и «Ч/Б» не применимы).
      * @param {boolean} disabled - true, если пережатие отключено.
      * @returns {void}
      */
     _applySkipCompressionState(disabled) {
         $el('imageProcessingFields')?.classList.toggle('is-disabled', disabled);
+        const isGray4 = !disabled && $el('settingsImageFormat')?.value === IMAGE_FORMAT_PNG_GRAY4;
         for (const id of IMAGE_PROCESSING_CONTROL_IDS) {
             const el = $el(id);
-            if (el) el.disabled = disabled;
+            if (el) el.disabled = disabled || (isGray4 && GRAY4_DISABLED_CONTROL_IDS.has(id));
         }
     },
 
     /**
      * Заполняет поля настроек обработки изображений (формат, качество,
-     * максимальные ширина/высота, Ч/Б) сохранёнными значениями.
+     * максимальные ширина/высота, Ч/Б, чистка уровней, автообрезка полей)
+     * сохранёнными значениями.
      * @returns {void}
      */
     _renderImageSettings() {
-        const { format, quality, maxWidth, maxHeight, grayscale } = readImageSettings();
+        const { format, quality, maxWidth, maxHeight, grayscale, clampLevels, autoCrop } = readImageSettings();
         const formatSelect = $el('settingsImageFormat');
         if (formatSelect) formatSelect.value = format;
         const qualityInput = $el('settingsImageQuality');
@@ -153,6 +160,10 @@ export const SettingsController = {
         if (heightInput) heightInput.value = maxHeight ? String(maxHeight) : '';
         const grayscaleCheckbox = $el('settingsImageGrayscale');
         if (grayscaleCheckbox) grayscaleCheckbox.checked = grayscale;
+        const clampCheckbox = $el('settingsImageClampLevels');
+        if (clampCheckbox) clampCheckbox.checked = clampLevels;
+        const autoCropCheckbox = $el('settingsImageAutoCrop');
+        if (autoCropCheckbox) autoCropCheckbox.checked = autoCrop;
         this._applySkipCompressionState(readSkipCompression());
     },
 
@@ -188,13 +199,20 @@ export const SettingsController = {
      */
     _bindImageSettings() {
         const formatSelect = $el('settingsImageFormat');
-        if (formatSelect)
-            formatSelect.addEventListener('change', () => settingsStorage.set(IMAGE_FORMAT_KEY, formatSelect.value));
+        if (formatSelect) {
+            formatSelect.addEventListener('change', () => {
+                settingsStorage.set(IMAGE_FORMAT_KEY, formatSelect.value);
+                this._applySkipCompressionState(readSkipCompression());
+            });
+        }
 
-        const grayscaleCheckbox = $el('settingsImageGrayscale');
-        if (grayscaleCheckbox) {
-            grayscaleCheckbox.addEventListener('change', () =>
-                settingsStorage.set(IMAGE_GRAYSCALE_KEY, grayscaleCheckbox.checked));
+        for (const [id, key] of [
+            ['settingsImageGrayscale', IMAGE_GRAYSCALE_KEY],
+            ['settingsImageClampLevels', IMAGE_CLAMP_LEVELS_KEY],
+            ['settingsImageAutoCrop', IMAGE_AUTO_CROP_KEY]
+        ]) {
+            const checkbox = $el(id);
+            if (checkbox) checkbox.addEventListener('change', () => settingsStorage.set(key, checkbox.checked));
         }
 
         for (const id of ['settingsImageQuality', 'settingsImageMaxWidth', 'settingsImageMaxHeight'])
