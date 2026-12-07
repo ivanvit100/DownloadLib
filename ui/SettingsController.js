@@ -35,8 +35,8 @@ const IMAGE_PROCESSING_CONTROL_IDS = [
     'settingsImageGrayscale', 'settingsImageClampLevels', 'settingsImageAutoCrop', 'saveImageSettingsBtn'
 ];
 
-/** Поля, не используемые для 4-битного ч/б PNG без потерь (качество % и отдельный флаг Ч/Б). */
-const GRAY4_DISABLED_CONTROL_IDS = new Set(['settingsImageQuality', 'settingsImageGrayscale']);
+/** Строки, скрываемые для 4-битного ч/б PNG без потерь (качество % и отдельный флаг Ч/Б). */
+const GRAY4_HIDDEN_ROW_IDS = ['imageQualityRow', 'imageGrayscaleRow'];
 
 /**
  * Синглтон-контроллер экрана настроек расширения.
@@ -128,17 +128,19 @@ export const SettingsController = {
 
     /**
      * Включает или блокирует поля конвертации изображений в зависимости от
-     * состояния флага «Без пережатия картинок» и выбранного формата (для 4-bit PNG
-     * поля «Качество %» и «Ч/Б» не применимы).
+     * состояния флага «Без пережатия картинок» и скрывает неприменимые для
+     * 4-bit PNG строки («Качество %» и «Ч/Б»).
      * @param {boolean} disabled - true, если пережатие отключено.
      * @returns {void}
      */
     _applySkipCompressionState(disabled) {
         $el('imageProcessingFields')?.classList.toggle('is-disabled', disabled);
-        const isGray4 = !disabled && $el('settingsImageFormat')?.value === IMAGE_FORMAT_PNG_GRAY4;
+        const isGray4 = $el('settingsImageFormat')?.value === IMAGE_FORMAT_PNG_GRAY4;
+        for (const rowId of GRAY4_HIDDEN_ROW_IDS)
+            setDisplay(rowId, isGray4 ? 'none' : '');
         for (const id of IMAGE_PROCESSING_CONTROL_IDS) {
             const el = $el(id);
-            if (el) el.disabled = disabled || (isGray4 && GRAY4_DISABLED_CONTROL_IDS.has(id));
+            if (el) el.disabled = disabled;
         }
     },
 
