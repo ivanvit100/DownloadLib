@@ -585,6 +585,102 @@ describe('DownloadManager', () => {
         expect(fetchBlocks.mock.calls.map(call => call[1].splitLongImages)).toEqual([false, false]);
     });
 
+    it('Forwards skipCompression to service.fetchChapterBlocks when enabled', async () => {
+        const dm = new DownloadManager();
+        const fetchBlocks = vi.spyOn(serviceMock, 'fetchChapterBlocks');
+        const ds = dm._createDownloadState({
+            slug: 'slug', format: 'epub', skipCompression: true,
+            imageSettings: { format: 'image/webp', quality: 80, maxWidth: 1264, maxHeight: 1680, grayscale: true }
+        }, serviceMock);
+        await dm._loadChapter(serviceMock, ds, createChapter('1', '1'));
+        expect(fetchBlocks).toHaveBeenCalledWith(expect.any(Object), {
+            slug: 'slug', mangaId: null, splitLongImages: true, imageFit: null, skipCompression: true
+        });
+    });
+
+    it('Forwards custom image settings (resolution, WebP, quality, grayscale, clampLevels, autoCrop) for CBZ', async () => {
+        const dm = new DownloadManager();
+        const fetchBlocks = vi.spyOn(serviceMock, 'fetchChapterBlocks');
+        const imageSettings = {
+            format: 'image/webp', quality: 85, maxWidth: 1264, maxHeight: 1680,
+            grayscale: true, clampLevels: true, autoCrop: true
+        };
+        const ds = dm._createDownloadState({ slug: 'slug', format: 'cbz', imageSettings }, serviceMock);
+        await dm._loadChapter(serviceMock, ds, createChapter('1', '1'));
+        expect(fetchBlocks).toHaveBeenCalledWith(expect.any(Object), {
+            slug: 'slug',
+            mangaId: null,
+            splitLongImages: true,
+            imageFit: { maxWidth: 1264, maxHeight: 1680, matchOrientation: true },
+            compressionFormat: 'image/webp',
+            compressionQuality: 0.85,
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        });
+    });
+
+    it.each(['cbz', 'epub', 'fb2', 'simple'])('Keeps 4-bit grayscale PNG for %s format and forces grayscale', (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/png+gray4', quality: 92, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/png+gray4');
+        expect(ds.grayscale).toBe(true);
+    });
+
+    it.each(['pdf', 'mobi'])('Falls back from 4-bit PNG to grayscale JPEG for %s format', (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/png+gray4', quality: 85, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/jpeg');
+        expect(ds.grayscale).toBe(true);
+    });
+
+    it.each(['pdf', 'mobi', 'fb2', 'epub'])('Falls back from WebP to JPEG for %s format', async (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/webp', quality: 80, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/jpeg');
+        expect(ds.compressionQuality).toBe(0.8);
+        expect(ds.imageFit).toBeNull();
+    });
+
+    it('Supports single-axis custom resolution and combines custom resolution with fitFb2Images', () => {
+        const dm = new DownloadManager();
+        const widthOnly = dm._createDownloadState({
+            slug: 'slug', format: 'cbz',
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 1264, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(widthOnly.imageFit).toEqual({ maxWidth: 1264, matchOrientation: true });
+
+        const heightOnly = dm._createDownloadState({
+            slug: 'slug', format: 'cbz',
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 0, maxHeight: 1680, grayscale: false }
+        }, serviceMock);
+        expect(heightOnly.imageFit).toEqual({ maxHeight: 1680, matchOrientation: true });
+
+        const fb2WithSmaller = dm._createDownloadState({
+            slug: 'slug', format: 'fb2', fitFb2Images: true,
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 400, maxHeight: 600, grayscale: false }
+        }, serviceMock);
+        expect(fb2WithSmaller.imageFit).toEqual({ maxWidth: 400, maxHeight: 600 });
+
+        const fb2WithEmpty = dm._createDownloadState({
+            slug: 'slug', format: 'fb2', fitFb2Images: true,
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(fb2WithEmpty.imageFit).toEqual({ maxWidth: 560, maxHeight: 740 });
+    });
+
     it('Turns a failed chapter into an error chapter with its title and key', async () => {
         const dm = new DownloadManager();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -696,7 +792,17 @@ describe('DownloadManager', () => {
     it('Gives the download context its settings and a promise-based controller by default', async () => {
         const dm = new DownloadManager();
         const ds = dm._createDownloadState({ slug: 's', format: 'fb2', splitPages: false, fitFb2Images: true }, serviceMock);
-        expect(ds.ctx.settings).toEqual({ splitPages: false, imageFit: { maxWidth: 560, maxHeight: 740 }, format: 'fb2' });
+        expect(ds.ctx.settings).toEqual({
+            splitPages: false,
+            imageFit: { maxWidth: 560, maxHeight: 740 },
+            format: 'fb2',
+            skipCompression: false,
+            compressionFormat: 'image/jpeg',
+            compressionQuality: 0.92,
+            grayscale: false,
+            clampLevels: false,
+            autoCrop: false
+        });
         expect(ds.ctx.controller).toBe(ds.controller);
         expect(ds.deferred).toBe(ds.ctx.deferred);
 

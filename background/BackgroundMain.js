@@ -13,12 +13,23 @@
 import { extensionApi } from '../core/BrowserApi.js';
 import { createLogger, watchLogLevel } from '../core/ConsoleLogger.js';
 import { installAdBlockRules } from './AdBlockRules.js';
+import { installImageCorsRules } from './ImageCorsRules.js';
 import './RequestInterceptor.js';
 import './MessageRouter.js';
 
-watchLogLevel(extensionApi);
-installAdBlockRules();
+/**
+ * Устанавливает сессионные правила declarativeNetRequest: блокировку рекламы
+ * и CORS для CDN изображений.
+ * @returns {void}
+ */
+function installSessionRules() {
+    installAdBlockRules();
+    installImageCorsRules();
+}
 
-extensionApi?.runtime?.onStartup?.addListener(installAdBlockRules);
+watchLogLevel(extensionApi);
+installSessionRules();
+
+extensionApi?.runtime?.onStartup?.addListener(installSessionRules);
 
 createLogger('Background').info('Started');

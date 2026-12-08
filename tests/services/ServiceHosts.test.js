@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-    buildTitleUrl, extractSlug, isApiUrl, isImageHost, isServiceHost, matchesHosts, serviceConfig,
-    serviceConfigs, serviceKeyForSiteId, serviceKeyForUrl, serviceOrigins, tabPatterns, webRequestUrls
+    buildTitleUrl, extractSlug, imageServerDomains, isApiUrl, isImageHost, isServiceHost, matchesHosts,
+    serviceConfig, serviceConfigs, serviceKeyForSiteId, serviceKeyForUrl, serviceOrigins, tabPatterns, webRequestUrls
 } from '../../services/ServiceHosts.js';
 import { mangalibConfig } from '../../services/mangalib/config.js';
 import { ranobelibConfig } from '../../services/ranobelib/config.js';
@@ -43,6 +43,7 @@ describe('services/hosts', () => {
 
         it('Detects built-in services by image CDN host', () => {
             expect(serviceKeyForUrl('https://img3.cdnlibs.org/manga/a.jpg')).toBe('mangalib');
+            expect(serviceKeyForUrl('https://img2.imglib.info/manga/a.png')).toBe('mangalib');
             expect(serviceKeyForUrl('https://img2.imgslib.link/a.jpg')).toBe('mangalib');
             expect(serviceKeyForUrl('https://cover.imglib.info/a.jpg')).toBe('ranobelib');
         });
@@ -78,10 +79,24 @@ describe('services/hosts', () => {
         expect(isImageHost('https://mangalib.me/uploads/a.jpg')).toBe(false);
     });
 
-    it('isApiUrl matches the host of the service baseUrl', () => {
+    it('isApiUrl matches the host of the service baseUrl and apiHosts', () => {
         expect(isApiUrl('https://api.cdnlibs.org/api/manga/x')).toBe(true);
+        expect(isApiUrl('https://api.imglib.info/api/manga/x')).toBe(true);
         expect(isApiUrl('https://api.cdnlibs.org.evil.example/')).toBe(false);
         expect(isApiUrl('https://cover.cdnlibs.org/a.jpg')).toBe(false);
+    });
+
+    it('imageServerDomains collects unique CDN hostnames from imageHosts, imagesDomain and imageServers', () => {
+        expect(imageServerDomains(null)).toEqual([]);
+        expect(imageServerDomains({
+            imageHosts: ['IMG1.example', '', 'img2.example'],
+            imagesDomain: 'https://img2.example',
+            imageServers: {
+                a: { domain: 'https://img3.example' },
+                b: { domain: 'not-a-url' },
+                c: null
+            }
+        })).toEqual(['img1.example', 'img2.example', 'img3.example']);
     });
 
     it('serviceKeyForSiteId maps the Site-Id header to a service', () => {
@@ -112,8 +127,9 @@ describe('services/hosts', () => {
         expect(urls).toEqual(expect.arrayContaining([
             'https://*.mangalib.me/*', 'https://*.mangalib.org/*', 'https://*.ranobelib.me/*',
             'https://*.cover.cdnlibs.org/*', 'https://*.img1.cdnlibs.org/*', 'https://*.img2.cdnlibs.org/*',
-            'https://*.img3.cdnlibs.org/*', 'https://*.mixlib.me/*', 'https://*.imgslib.link/*',
-            'https://*.imglib.info/*', 'https://*.api.cdnlibs.org/*'
+            'https://*.img3.cdnlibs.org/*', 'https://*.img2.imglib.info/*', 'https://*.mixlib.me/*',
+            'https://*.imgslib.link/*', 'https://*.imglib.info/*', 'https://*.api.cdnlibs.org/*',
+            'https://*.api.imglib.info/*'
         ]));
         expect(new Set(urls).size).toBe(urls.length);
     });

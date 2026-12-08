@@ -10,7 +10,7 @@
 import { ImageCompressor, PAGE_ASPECT } from '../core/ImageCompressor.js';
 import { createLogger } from '../core/ConsoleLogger.js';
 import { NoServiceTabError } from '../core/TabNetwork.js';
-import { settingsStorage } from '../core/UserSettings.js';
+import { imageServerStorageKey, settingsStorage } from '../core/UserSettings.js';
 import { BaseService } from './BaseService.js';
 
 /** Сколько страниц главы загружается одновременно. */
@@ -67,8 +67,44 @@ export class CdnLibsService extends BaseService {
         const { imageServers, imagesDomain, defaultImageServer } = this.config;
         const fallback = { domain: imagesDomain || '', compress: true };
         if (!imageServers) return fallback;
-        const selected = settingsStorage.get(`${this.name}_image_server`);
+        const selected = settingsStorage.get(imageServerStorageKey(this.name));
         return imageServers[selected || defaultImageServer || 'compression'] || imageServers.compression || fallback;
+    }
+
+    /**
+     * Возвращает список серверов изображений в порядке приоритета: сначала
+     * активный сервер, затем остальные серверы конфига с отличающимся доменом
+     * (используются как запасные при ошибке HTTP/сети).
+     * @returns {{domain: string, compress?: boolean, label?: string}[]} Кандидаты серверов.
+     */
+    _serverCandidates() {
+        const active = this._activeServer();
+        const result = [active];
+        const seen = new Set([active.domain]);
+
+        if (this.config.imageServers && typeof this.config.imageServers === 'object') {
+            for (const server of Object.values(this.config.imageServers)) {
+                if (server?.domain && !seen.has(server.domain)) {
+                    seen.add(server.domain);
+                    result.push(server);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    /**
+     * Строит абсолютный URL страницы на указанном домене CDN: готовый URL
+     * возвращается как есть, путь (включая «//путь») дополняется доменом.
+     * @param {string} path - Нормализованный путь или URL страницы.
+     * @param {string} domain - Базовый домен CDN.
+     * @returns {string} Абсолютный URL страницы.
+     */
+    _buildPageUrl(path, domain) {
+        if (/^https?:\/\//i.test(path)) return path;
+        const normalized = path.startsWith('//') ? path.slice(1) : path;
+        return normalized.startsWith('/') ? `${domain}${normalized}` : `${domain}/${normalized}`;
     }
 
     /**
@@ -78,55 +114,92 @@ export class CdnLibsService extends BaseService {
      * @returns {?string} Абсолютный URL, либо null, если ссылки нет.
      */
     resolvePageUrl(ref) {
-        let path = pageRef(ref);
+        const path = pageRef(ref);
         if (!path) return null;
-        if (/^https?:\/\//i.test(path)) return path;
-        if (path.startsWith('//')) path = path.slice(1);
-        const { domain } = this._activeServer();
-        return path.startsWith('/') ? `${domain}${path}` : `${domain}/${path}`;
+        return this._buildPageUrl(path, this._activeServer().domain);
     }
 
     /**
      * Загружает страницу и обрабатывает её: вписывает в габариты, перекодирует и,
      * если включено и в конфиге, и в настройке загрузки, режет длинное изображение
-     * на части (не выше страницы A4 и maxImageHeight). Сервер с compress:false
-     * отдаёт страницу без обработки.
+     * на части (не выше страницы A4 и maxImageHeight). При ошибке активного сервера
+     * пробует запасные серверы из imageServers. Сервер с compress:false или опция
+     * skipCompression (без imageFit) отдают страницу без пережатия.
      * @param {*} ref - Ссылка на страницу.
      * @param {{compressionFormat?: string, compressionQuality?: number, imageFit?: ?object,
-     * splitLongImages?: boolean}} [options] - Параметры обработки.
+     * splitLongImages?: boolean, skipCompression?: boolean}} [options] - Параметры обработки.
      * @param {?Map<string, object[]>} [cache] - Кэш уже загруженных страниц главы.
      * @returns {Promise<?{base64: string, contentType: string}[]>} Части страницы,
      * либо null, если её не удалось загрузить.
      * @throws {NoServiceTabError} Если открытой вкладки сервиса нет.
      */
-    async loadPage(ref, {
-        compressionFormat = 'image/jpeg', compressionQuality = 0.92, imageFit = null, splitLongImages = false
-    } = {}, cache = null) {
-        const url = this.resolvePageUrl(ref);
-        if (!url) {
+    async loadPage(ref, options = {}, cache = null) {
+        const path = pageRef(ref);
+        if (!path) {
             createLogger(this.name).warn('Could not resolve page url for', ref);
             return null;
         }
-        if (cache?.has(url)) return cache.get(url);
 
-        const response = await this.fetchImage(url);
-        if (!response.ok) {
-            createLogger(this.name).warn(`Failed to fetch ${url}:`, response.error);
-            return null;
-        }
+        const primaryUrl = this._buildPageUrl(path, this._activeServer().domain);
+        if (cache?.has(primaryUrl)) return cache.get(primaryUrl);
 
-        const contentType = response.contentType || 'image/jpeg';
-        const split = splitLongImages && this.config.splitLongImages;
-        const parts = this._activeServer().compress === false
-            ? [{ base64: response.base64, contentType }]
-            : await ImageCompressor.process(response.base64, contentType, {
-                format: compressionFormat,
-                quality: compressionQuality,
-                ...imageFit,
-                ...(split ? { splitAspect: PAGE_ASPECT, maxPartHeight: this.config.maxImageHeight || Infinity } : {})
-            });
-        cache?.set(url, parts);
+        const candidates = /^https?:\/\//i.test(path) ? [this._activeServer()] : this._serverCandidates();
+        const fetched = await this._fetchFromCandidates(path, candidates);
+        if (!fetched) return null;
+
+        const parts = await this._processFetchedPage(fetched, options);
+        cache?.set(primaryUrl, parts);
         return parts;
+    }
+
+    /**
+     * Обрабатывает загруженную страницу: пропускает ImageCompressor, если сервер
+     * помечен compress:false или включён skipCompression без imageFit; иначе
+     * сжимает, вписывает и при необходимости режет длинное изображение.
+     * @param {{response: object, server: object}} fetched - Ответ и сервер, с которого он получен.
+     * @param {object} [options] - Параметры обработки (см. loadPage).
+     * @returns {Promise<{base64: string, contentType: string}[]>} Части страницы.
+     */
+    _processFetchedPage({ response, server }, {
+        compressionFormat = 'image/jpeg', compressionQuality = 0.92, imageFit = null,
+        splitLongImages = false, skipCompression = false, grayscale = false,
+        clampLevels = false, autoCrop = false
+    }) {
+        const contentType = response.contentType || 'image/jpeg';
+        const bypassCompression = server.compress === false || (skipCompression && !imageFit);
+        if (bypassCompression)
+            return Promise.resolve([{ base64: response.base64, contentType }]);
+
+        const split = splitLongImages && this.config.splitLongImages;
+        return ImageCompressor.process(response.base64, contentType, {
+            format: compressionFormat,
+            quality: compressionQuality,
+            ...imageFit,
+            ...(grayscale ? { grayscale: true } : {}),
+            ...(clampLevels ? { clampLevels: true } : {}),
+            ...(autoCrop ? { autoCrop: true } : {}),
+            ...(split ? { splitAspect: PAGE_ASPECT, maxPartHeight: this.config.maxImageHeight || Infinity } : {})
+        });
+    }
+
+    /**
+     * Последовательно пытается загрузить страницу с серверов-кандидатов до первого
+     * успешного ответа.
+     * @param {string} path - Путь или абсолютный URL страницы.
+     * @param {{domain: string, compress?: boolean}[]} candidates - Серверы в порядке приоритета.
+     * @returns {Promise<?{response: object, server: object}>} Успешный ответ и его сервер, либо null.
+     */
+    async _fetchFromCandidates(path, candidates) {
+        for (let i = 0; i < candidates.length; i++) {
+            const server = candidates[i];
+            const url = this._buildPageUrl(path, server.domain);
+            const response = await this.fetchImage(url);
+            if (response.ok) return { response, server };
+            createLogger(this.name).warn(`Failed to fetch ${url}:`, response.error);
+            if (i + 1 < candidates.length)
+                createLogger(this.name).info(`Trying fallback image server: ${candidates[i + 1].domain}`);
+        }
+        return null;
     }
 
     /**
@@ -195,7 +268,11 @@ export class CdnLibsService extends BaseService {
             compressionFormat: opts.compressionFormat || 'image/jpeg',
             compressionQuality: opts.compressionQuality || 0.92,
             imageFit: opts.imageFit || null,
-            splitLongImages: opts.splitLongImages !== false
+            splitLongImages: opts.splitLongImages !== false,
+            skipCompression: !!opts.skipCompression,
+            grayscale: !!opts.grayscale,
+            clampLevels: !!opts.clampLevels,
+            autoCrop: !!opts.autoCrop
         };
 
         const cache = new Map();
