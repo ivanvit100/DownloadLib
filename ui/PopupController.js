@@ -38,13 +38,27 @@ const log = createLogger('PopupController');
 const REPO_URL = 'https://github.com/ivanvit100/DownloadLib';
 
 /**
+ * Проверяет, работает ли сервис только с текстовыми книгами (например, RanobeLib),
+ * для которых форматы только с изображениями (такие как CBZ) недоступны.
+ * @param {?string} serviceKey - Ключ сервиса.
+ * @param {?object} service - Экземпляр сервиса.
+ * @returns {boolean}
+ */
+function isTextOnlyService(serviceKey, service) {
+    return serviceKey === 'ranobelib' || !!service?.config?.textOnly;
+}
+
+/**
  * Заполняет select формата экспорта зарегистрированными форматами.
  * @param {HTMLSelectElement} select - Select формата.
+ * @param {{excludeImagesOnly?: boolean}} [options] - Параметры фильтрации.
  * @returns {void}
  */
-function fillFormatOptions(select) {
-    ExporterRegistry.getFormats().forEach(({ value, label }) =>
-        select.appendChild(createEl('option', { text: label, attrs: { value } })));
+function fillFormatOptions(select, { excludeImagesOnly = false } = {}) {
+    ExporterRegistry.getFormats()
+        .filter(fmt => !excludeImagesOnly || !fmt.imagesOnly)
+        .forEach(({ value, label }) =>
+            select.appendChild(createEl('option', { text: label, attrs: { value } })));
 }
 
 /**
@@ -133,12 +147,7 @@ export class PopupController {
             extensionApi.storage.onChanged.addListener(async (changes, area) => {
                 if (area !== 'local' || !('custom_plugins' in changes)) return;
                 await PluginManager.loadAll();
-                const sel = $el('formatSelector');
-                if (!sel) return;
-                const current = sel.value;
-                sel.replaceChildren();
-                fillFormatOptions(sel);
-                if (current) sel.value = current;
+                this._syncFormatOptions(this.currentServiceKey, this.currentService);
             });
         }
     }
@@ -360,6 +369,29 @@ export class PopupController {
         document.body.style.setProperty('--secondary-color', cfg.secondaryColor || '#c77101');
         if (siteLogo) siteLogo.src = cfg.logo || 'icons/logo1.png';
         else log.warn('Site logo element not found when setting logo for service:', serviceKey);
+    }
+
+    /**
+     * Обновляет список форматов экспорта под текущий сервис: для текстовых
+     * сервисов вроде RanobeLib скрывает форматы только для изображений (CBZ).
+     * Если выбранный формат скрыт, переключается на первый доступный, не затирая
+     * сохранённый выбор пользователя в localStorage.
+     * @param {?string} serviceKey - Ключ сервиса.
+     * @param {?object} service - Экземпляр сервиса.
+     * @param {?string} [preferredFormat] - Предпочитаемый формат (например, из URL).
+     * @returns {void}
+     */
+    _syncFormatOptions(serviceKey, service, preferredFormat = null) {
+        const select = $el('formatSelector');
+        if (!select) return;
+
+        const desired = preferredFormat || select.value || settingsStorage.get(FORMAT_STORAGE_KEY);
+        select.replaceChildren();
+        fillFormatOptions(select, { excludeImagesOnly: isTextOnlyService(serviceKey, service) });
+
+        const hasDesired = desired && Array.from(select.options).some(opt => opt.value === desired);
+        if (hasDesired) select.value = desired;
+        else if (select.options.length > 0) select.value = select.options[0].value;
     }
 
     /**
@@ -588,6 +620,7 @@ export class PopupController {
             this.authToken = await AuthManager.apply(serviceKey, activeTabId, service);
 
             this._applyServiceTheme(serviceKey, siteLogo);
+            this._syncFormatOptions(serviceKey, service, formatFromUrl);
 
             const showSplit = serviceKey === 'mangalib' || !!service?.config?.splitLongImages;
             setDisplay('splitPagesContainer', showSplit ? 'block' : 'none');

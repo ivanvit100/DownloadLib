@@ -29,6 +29,7 @@ export const ranobelibConfig = {
 
     hosts: ['ranobelib.me'],
     imageHosts: ['imglib.info'],
+    textOnly: true,
     titleUrl: 'https://ranobelib.me/ru/book/{slug}',
     adBlock: ['|https://yandex.ru/'],
 
