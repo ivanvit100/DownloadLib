@@ -262,6 +262,22 @@ describe('EPUBExporter', () => {
         warnSpy.mockRestore();
     });
 
+    it('Does not warn for text blocks during image collection', async () => {
+        global.JSZip = class {
+            constructor() { this.files = {}; }
+            file(name, content, opts) { this.files[name] = { content, opts }; }
+            generateAsync() { return Promise.resolve('blob'); }
+        };
+        const manga = { name: 'Ranobe', authors: ['Author'] };
+        const chapters = [
+            { title: 'Chapter 1', content: [{ type: 'text', text: 'Paragraph 1' }, { type: 'text', text: 'Paragraph 2' }] }
+        ];
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await exporter.export(manga, chapters);
+        expect(warnSpy).not.toHaveBeenCalled();
+        warnSpy.mockRestore();
+    });
+
     it('Calls warn for chapter with no content array', async () => {
         global.JSZip = class {
             constructor() { this.files = {}; }
