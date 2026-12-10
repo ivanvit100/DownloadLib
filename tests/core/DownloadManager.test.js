@@ -585,6 +585,14 @@ describe('DownloadManager', () => {
         expect(fetchBlocks.mock.calls.map(call => call[1].splitLongImages)).toEqual([false, false]);
     });
 
+    it('Forwards skipCompression to service.fetchChapterBlocks when enabled', async () => {
+        const dm = new DownloadManager();
+        const fetchBlocks = vi.spyOn(serviceMock, 'fetchChapterBlocks');
+        const ds = dm._createDownloadState({ slug: 'slug', format: 'epub', skipCompression: true }, serviceMock);
+        await dm._loadChapter(serviceMock, ds, createChapter('1', '1'));
+        expect(fetchBlocks).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({ skipCompression: true }));
+    });
+
     it('Turns a failed chapter into an error chapter with its title and key', async () => {
         const dm = new DownloadManager();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -696,7 +704,9 @@ describe('DownloadManager', () => {
     it('Gives the download context its settings and a promise-based controller by default', async () => {
         const dm = new DownloadManager();
         const ds = dm._createDownloadState({ slug: 's', format: 'fb2', splitPages: false, fitFb2Images: true }, serviceMock);
-        expect(ds.ctx.settings).toEqual({ splitPages: false, imageFit: { maxWidth: 560, maxHeight: 740 }, format: 'fb2' });
+        expect(ds.ctx.settings).toEqual({
+            splitPages: false, imageFit: { maxWidth: 560, maxHeight: 740 }, format: 'fb2', skipCompression: false
+        });
         expect(ds.ctx.controller).toBe(ds.controller);
         expect(ds.deferred).toBe(ds.ctx.deferred);
 

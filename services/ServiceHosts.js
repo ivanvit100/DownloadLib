@@ -100,13 +100,41 @@ export function isImageHost(url) {
 }
 
 /**
- * Проверяет, обращается ли URL к API одного из встроенных сервисов (хост из baseUrl).
+ * Собирает уникальные домены CDN изображений из конфига сервиса (встроенного или
+ * плагина): imageHosts, хост из imagesDomain и хосты всех серверов из imageServers.
+ * @param {?object} config - Конфиг сервиса.
+ * @returns {string[]} Уникальные домены в нижнем регистре.
+ */
+export function imageServerDomains(config) {
+    if (!config) return [];
+    const domains = new Set();
+    for (const host of config.imageHosts || [])
+        if (host) domains.add(String(host).toLowerCase());
+
+    const fromDomain = hostnameOf(config.imagesDomain);
+    if (fromDomain) domains.add(fromDomain);
+
+    if (config.imageServers && typeof config.imageServers === 'object') {
+        for (const server of Object.values(config.imageServers)) {
+            const host = hostnameOf(server?.domain);
+            if (host) domains.add(host);
+        }
+    }
+
+    return [...domains];
+}
+
+/**
+ * Проверяет, обращается ли URL к API одного из встроенных сервисов (хост из baseUrl
+ * или дополнительного списка apiHosts).
  * @param {*} url - Проверяемый URL.
  * @returns {boolean} true, если хост URL совпадает с хостом API сервиса.
  */
 export function isApiUrl(url) {
     const hostname = hostnameOf(url);
-    return !!hostname && serviceConfigs.some(config => hostnameOf(config.baseUrl) === hostname);
+    return !!hostname && serviceConfigs.some(config =>
+        hostnameOf(config.baseUrl) === hostname ||
+        (config.apiHosts || []).some(host => host.toLowerCase() === hostname));
 }
 
 /**
@@ -143,6 +171,7 @@ export function webRequestUrls() {
         (config.imageHosts || []).forEach(host => hosts.add(host));
         const apiHost = hostnameOf(config.baseUrl);
         if (apiHost) hosts.add(apiHost);
+        (config.apiHosts || []).forEach(host => hosts.add(host));
     }
     return [...hosts].map(host => `https://*.${host}/*`);
 }

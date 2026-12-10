@@ -273,7 +273,9 @@ export class BaseService {
      * imageFit?: ?object}} opts - Slug и id тайтла и параметры обработки изображений.
      * @returns {Promise<Array>} Блоки содержимого главы.
      */
-    async fetchChapterBlocks(chapter, { slug, mangaId = null, splitLongImages = false, imageFit = null }) {
+    async fetchChapterBlocks(chapter, {
+        slug, mangaId = null, splitLongImages = false, imageFit = null, skipCompression = false
+    }) {
         const raw = await this.getChapter(slug, chapter.number, chapter.volume || '1', chapter.branchId ?? null);
         const content = raw?.content || raw;
         const extracted = this.extractText ? this.extractText(content) : content;
@@ -284,7 +286,8 @@ export class BaseService {
             mangaSlug: slug,
             mangaId,
             splitLongImages,
-            imageFit
+            imageFit,
+            ...(skipCompression ? { skipCompression: true } : {})
         });
     }
 

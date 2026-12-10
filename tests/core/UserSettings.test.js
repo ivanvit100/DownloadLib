@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, MAX_CHAPTERS_KEY, MAX_SIZE_KEY, PART_LIMIT_CHAPTERS,
-    PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES,
-    readPartLimit, readPartLimitMode, readRangeMode, settingsStorage
+    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
+    PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY,
+    RANGE_MODE_VOLUMES, readPartLimit, readPartLimitMode, readRangeMode, readSkipCompression,
+    settingsStorage, SKIP_COMPRESSION_KEY
 } from '../../core/UserSettings.js';
 
 beforeEach(() => localStorage.clear());
@@ -68,6 +69,22 @@ describe('core/UserSettings', () => {
             localStorage.setItem(MAX_SIZE_KEY, 'x');
             localStorage.setItem(MAX_CHAPTERS_KEY, 'y');
             expect(readPartLimit()).toEqual({ maxSizeMB: 200, maxChapters: 50 });
+        });
+    });
+
+    describe('readSkipCompression and imageServerStorageKey', () => {
+        it('Defaults skipCompression to false and reads "true" as true', () => {
+            expect(SKIP_COMPRESSION_KEY).toBe('manga_parser_skip_compression');
+            expect(readSkipCompression()).toBe(false);
+            localStorage.setItem(SKIP_COMPRESSION_KEY, 'true');
+            expect(readSkipCompression()).toBe(true);
+            localStorage.setItem(SKIP_COMPRESSION_KEY, 'false');
+            expect(readSkipCompression()).toBe(false);
+        });
+
+        it('Builds the per-service image server storage key', () => {
+            expect(imageServerStorageKey('mangalib')).toBe('mangalib_image_server');
+            expect(imageServerStorageKey('hlib')).toBe('hlib_image_server');
         });
     });
 });
