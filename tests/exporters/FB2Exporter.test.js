@@ -270,4 +270,11 @@ describe('FB2Exporter', () => {
         expect(result).toContain('</stanza></poem>');
     });
 
+    it('Preserves PNG mime type and cover.png id for PNG data-URI covers', () => {
+        const manga = { name: 'Test', authors: ['Author'] };
+        const result = Array.from(exporter.createFB2Stream(manga, [], 'data:image/png;base64,PNGDATA')).join('');
+        expect(result).toContain('<image l:href="#cover.png"/>');
+        expect(result).toContain('<binary id="cover.png" content-type="image/png">PNGDATA</binary>');
+    });
+
 });

@@ -13,7 +13,7 @@ vi.mock('../../core/RateLimitClient.js', async () => (await import('../helpers/M
 vi.mock('../../exporters/ExporterRegistry.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'ExporterRegistry'));
 vi.mock('../../services/ServiceRegistry.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'serviceRegistry'));
 
-let DownloadManager, safeFilename, DEFERRED_SETTINGS, BaseService;
+let DownloadManager, safeFilename, normalizeVolumeKey, buildVolumeCoverMap, DEFERRED_SETTINGS, BaseService;
 let globalMock, eventBusMock, exporterMock, serviceMock, downloadsMock, exported;
 
 const NO_TAB = { ok: false, status: 0, noTab: true, error: 'No service tab' };
@@ -111,7 +111,7 @@ beforeEach(async () => {
         throttle: vi.fn()
     };
 
-    ({ DownloadManager, safeFilename } = await import('../../core/DownloadManager.js'));
+    ({ DownloadManager, safeFilename, normalizeVolumeKey, buildVolumeCoverMap } = await import('../../core/DownloadManager.js'));
     ({ DEFERRED_SETTINGS } = await import('../../core/DeferredQueue.js'));
 });
 
@@ -585,6 +585,102 @@ describe('DownloadManager', () => {
         expect(fetchBlocks.mock.calls.map(call => call[1].splitLongImages)).toEqual([false, false]);
     });
 
+    it('Forwards skipCompression to service.fetchChapterBlocks when enabled', async () => {
+        const dm = new DownloadManager();
+        const fetchBlocks = vi.spyOn(serviceMock, 'fetchChapterBlocks');
+        const ds = dm._createDownloadState({
+            slug: 'slug', format: 'epub', skipCompression: true,
+            imageSettings: { format: 'image/webp', quality: 80, maxWidth: 1264, maxHeight: 1680, grayscale: true }
+        }, serviceMock);
+        await dm._loadChapter(serviceMock, ds, createChapter('1', '1'));
+        expect(fetchBlocks).toHaveBeenCalledWith(expect.any(Object), {
+            slug: 'slug', mangaId: null, splitLongImages: true, imageFit: null, skipCompression: true
+        });
+    });
+
+    it('Forwards custom image settings (resolution, WebP, quality, grayscale, clampLevels, autoCrop) for CBZ', async () => {
+        const dm = new DownloadManager();
+        const fetchBlocks = vi.spyOn(serviceMock, 'fetchChapterBlocks');
+        const imageSettings = {
+            format: 'image/webp', quality: 85, maxWidth: 1264, maxHeight: 1680,
+            grayscale: true, clampLevels: true, autoCrop: true
+        };
+        const ds = dm._createDownloadState({ slug: 'slug', format: 'cbz', imageSettings }, serviceMock);
+        await dm._loadChapter(serviceMock, ds, createChapter('1', '1'));
+        expect(fetchBlocks).toHaveBeenCalledWith(expect.any(Object), {
+            slug: 'slug',
+            mangaId: null,
+            splitLongImages: true,
+            imageFit: { maxWidth: 1264, maxHeight: 1680, matchOrientation: true },
+            compressionFormat: 'image/webp',
+            compressionQuality: 0.85,
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        });
+    });
+
+    it.each(['cbz', 'epub', 'fb2', 'simple'])('Keeps 4-bit grayscale PNG for %s format and forces grayscale', (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/png+gray4', quality: 92, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/png+gray4');
+        expect(ds.grayscale).toBe(true);
+    });
+
+    it.each(['pdf', 'mobi'])('Falls back from 4-bit PNG to grayscale JPEG for %s format', (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/png+gray4', quality: 85, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/jpeg');
+        expect(ds.grayscale).toBe(true);
+    });
+
+    it.each(['pdf', 'mobi', 'fb2', 'epub'])('Falls back from WebP to JPEG for %s format', async (fmt) => {
+        const dm = new DownloadManager();
+        const ds = dm._createDownloadState({
+            slug: 'slug',
+            format: fmt,
+            imageSettings: { format: 'image/webp', quality: 80, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(ds.compressionFormat).toBe('image/jpeg');
+        expect(ds.compressionQuality).toBe(0.8);
+        expect(ds.imageFit).toBeNull();
+    });
+
+    it('Supports single-axis custom resolution and combines custom resolution with fitFb2Images', () => {
+        const dm = new DownloadManager();
+        const widthOnly = dm._createDownloadState({
+            slug: 'slug', format: 'cbz',
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 1264, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(widthOnly.imageFit).toEqual({ maxWidth: 1264, matchOrientation: true });
+
+        const heightOnly = dm._createDownloadState({
+            slug: 'slug', format: 'cbz',
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 0, maxHeight: 1680, grayscale: false }
+        }, serviceMock);
+        expect(heightOnly.imageFit).toEqual({ maxHeight: 1680, matchOrientation: true });
+
+        const fb2WithSmaller = dm._createDownloadState({
+            slug: 'slug', format: 'fb2', fitFb2Images: true,
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 400, maxHeight: 600, grayscale: false }
+        }, serviceMock);
+        expect(fb2WithSmaller.imageFit).toEqual({ maxWidth: 400, maxHeight: 600 });
+
+        const fb2WithEmpty = dm._createDownloadState({
+            slug: 'slug', format: 'fb2', fitFb2Images: true,
+            imageSettings: { format: 'image/jpeg', quality: 92, maxWidth: 0, maxHeight: 0, grayscale: false }
+        }, serviceMock);
+        expect(fb2WithEmpty.imageFit).toEqual({ maxWidth: 560, maxHeight: 740 });
+    });
+
     it('Turns a failed chapter into an error chapter with its title and key', async () => {
         const dm = new DownloadManager();
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -696,7 +792,18 @@ describe('DownloadManager', () => {
     it('Gives the download context its settings and a promise-based controller by default', async () => {
         const dm = new DownloadManager();
         const ds = dm._createDownloadState({ slug: 's', format: 'fb2', splitPages: false, fitFb2Images: true }, serviceMock);
-        expect(ds.ctx.settings).toEqual({ splitPages: false, imageFit: { maxWidth: 560, maxHeight: 740 }, format: 'fb2' });
+        expect(ds.ctx.settings).toEqual({
+            splitPages: false,
+            imageFit: { maxWidth: 560, maxHeight: 740 },
+            format: 'fb2',
+            skipCompression: false,
+            compressionFormat: 'image/jpeg',
+            compressionQuality: 0.92,
+            grayscale: false,
+            clampLevels: false,
+            autoCrop: false,
+            coverQuality: 'default'
+        });
         expect(ds.ctx.controller).toBe(ds.controller);
         expect(ds.deferred).toBe(ds.ctx.deferred);
 
@@ -1478,6 +1585,330 @@ describe('DownloadManager', () => {
                 expect(contentOf(chapter)).toEqual(['[Ошибка загрузки изображения 1]']);
                 expect(ds.deferred.size).toBe(0);
             });
+        });
+    });
+
+    describe('Per-volume covers', () => {
+        it('normalizeVolumeKey trims, strips volume prefix, normalizes numbers and lowercases labels', () => {
+            expect(normalizeVolumeKey(null)).toBe('');
+            expect(normalizeVolumeKey(undefined)).toBe('');
+            expect(normalizeVolumeKey('   ')).toBe('');
+            expect(normalizeVolumeKey('01')).toBe('1');
+            expect(normalizeVolumeKey(2)).toBe('2');
+            expect(normalizeVolumeKey('1.5')).toBe('1.5');
+            expect(normalizeVolumeKey('Том 03')).toBe('3');
+            expect(normalizeVolumeKey('Extra')).toBe('extra');
+        });
+
+        it('buildVolumeCoverMap maps volumes in default/orig priority, keeps first per volume and skips invalid entries', () => {
+            expect(buildVolumeCoverMap(null).size).toBe(0);
+
+            const entries = [
+                null,
+                { info: '', cover: { default: 'https://skip.empty' } },
+                { info: '01', cover: { thumbnail: 't1', md: 'm1', default: 'd1', orig: 'o1' } },
+                { info: '1', cover: { default: 'duplicate-ignored', orig: 'dup-orig' } },
+                { volume: '2', cover: { md: 'm2', orig: '  ' } },
+                { info: '3', cover: '  https://direct.url/v3.jpg  ' },
+                { info: '4', cover: { default: '' } },
+                { info: '5' }
+            ];
+
+            expect(Object.fromEntries(buildVolumeCoverMap(entries, 'default'))).toEqual({
+                '1': 'd1',
+                '2': 'm2',
+                '3': 'https://direct.url/v3.jpg'
+            });
+            expect(Object.fromEntries(buildVolumeCoverMap(entries, 'orig'))).toEqual({
+                '1': 'o1',
+                '2': 'm2',
+                '3': 'https://direct.url/v3.jpg'
+            });
+            expect(Object.fromEntries(buildVolumeCoverMap(entries, 'unknown'))).toEqual({
+                '1': 'd1',
+                '2': 'm2',
+                '3': 'https://direct.url/v3.jpg'
+            });
+        });
+
+        it('_coverCompressOptions applies image processing settings (format, quality, dimensions, grayscale) to covers', () => {
+            const dm = new DownloadManager();
+            const defState = dm._createDownloadState({ slug: 's', format: 'cbz', coverQuality: 'default' }, serviceMock);
+            expect(dm._coverCompressOptions(defState)).toBeNull();
+
+            const defFit = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'default', imageSettings: { maxWidth: 1000, maxHeight: 1400 }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(defFit)).toEqual({ maxWidth: 1000, maxHeight: 1400 });
+
+            const defGrayQuality = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'default', imageSettings: { quality: 85, grayscale: true }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(defGrayQuality)).toEqual({ quality: 0.85, grayscale: true });
+
+            const defWebp = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'default', imageSettings: { format: 'image/webp' }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(defWebp)).toEqual({ format: 'image/webp' });
+
+            const origCbzWebpGray = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'orig',
+                imageSettings: { format: 'image/webp', quality: 85, grayscale: true, clampLevels: true, autoCrop: true }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origCbzWebpGray)).toEqual({
+                format: 'image/webp', quality: 0.85, maxWidth: 1600, maxHeight: 2400, grayscale: true, clampLevels: true
+            });
+
+            const origEpubGray4 = dm._createDownloadState({
+                slug: 's', format: 'epub', coverQuality: 'orig',
+                imageSettings: { format: 'image/png+gray4', quality: 85, grayscale: false, clampLevels: true }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origEpubGray4)).toEqual({
+                format: 'image/png+gray4', quality: 0.85, maxWidth: 1600, maxHeight: 2400, grayscale: true, clampLevels: true
+            });
+
+            const origEpubFallbackJpeg = dm._createDownloadState({
+                slug: 's', format: 'epub', coverQuality: 'orig',
+                imageSettings: { format: 'image/webp', quality: 85, grayscale: true }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origEpubFallbackJpeg)).toEqual({
+                format: 'image/jpeg', quality: 0.85, maxWidth: 1600, maxHeight: 2400, grayscale: true
+            });
+
+            const origWidthOnly = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'orig', imageSettings: { maxWidth: 1200 }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origWidthOnly)).toEqual({
+                format: 'image/jpeg', quality: 0.92, maxWidth: 1200
+            });
+
+            const origHeightOnly = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'orig', imageSettings: { maxHeight: 1800 }
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origHeightOnly)).toEqual({
+                format: 'image/jpeg', quality: 0.92, maxHeight: 1800
+            });
+
+            const origSkip = dm._createDownloadState({
+                slug: 's', format: 'cbz', coverQuality: 'orig', skipCompression: true
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origSkip)).toBeNull();
+
+            const origSkipFb2 = dm._createDownloadState({
+                slug: 's', format: 'fb2', coverQuality: 'orig', skipCompression: true, fitFb2Images: true
+            }, serviceMock);
+            expect(dm._coverCompressOptions(origSkipFb2)).toEqual({ maxWidth: 560, maxHeight: 740 });
+
+            expect(dm._coverCompressOptions({ coverQuality: 'orig' })).toEqual({
+                format: 'image/jpeg', quality: 0.92, maxWidth: 1600, maxHeight: 2400
+            });
+        });
+
+        it('fetches distinct cover per volume lazily, caches across split parts, and falls back to default cover', async () => {
+            const dm = new DownloadManager();
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const prevTimeout = DEFERRED_SETTINGS.backgroundAttemptTimeoutMs;
+            DEFERRED_SETTINGS.backgroundAttemptTimeoutMs = 20;
+
+            const byUrl = {
+                'https://img/v1.jpg': async () => ({ ok: true, base64: 'V1', contentType: 'image/jpeg' }),
+                'https://img/v2.jpg': async () => ({ ok: true, base64: 'V2', contentType: 'image/jpeg' }),
+                'https://img/v4-broken.jpg': async () => ({ ok: false, error: 'HTTP 404' }),
+                'https://img/v5-hang.jpg': () => new Promise(() => {}),
+                'https://img/main.jpg': async () => ({ ok: true, base64: 'MAIN', contentType: 'image/jpeg' })
+            };
+            mocks.fetchViaTab = vi.fn(url => byUrl[url]());
+
+            const service = asService({
+                ...serviceMock,
+                fetchMangaMetadata: vi.fn(async () => ({ data: { name: 'Series', cover: 'https://img/main.jpg' } })),
+                fetchCovers: vi.fn(async () => ({
+                    data: [
+                        { info: '1', cover: { default: 'https://img/v1.jpg', orig: 'https://img/v1_orig.jpg' } },
+                        { info: '2', cover: { default: 'https://img/v2.jpg', orig: 'https://img/v2_orig.jpg' } },
+                        { info: '4', cover: { default: 'https://img/v4-broken.jpg' } },
+                        { info: '5', cover: { default: 'https://img/v5-hang.jpg' } }
+                    ]
+                })),
+                fetchChaptersList: vi.fn(async () => ({
+                    data: [
+                        createChapter('1', '1'),
+                        createChapter('1', '2'),
+                        createChapter('2', '1'),
+                        createChapter('3', '1'),
+                        createChapter('4', '1'),
+                        createChapter('5', '1')
+                    ]
+                }))
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            try {
+                const { downloadId } = await dm.startDownload({
+                    slug: 'slug', serviceKey: 'mangalib', format: 'fb2', maxChapters: 1, coverQuality: 'default'
+                });
+
+                expect(exported.map(item => [item.manga.name, item.cover])).toEqual([
+                    ['Series Том 1', 'data:image/jpeg;base64,V1'],
+                    ['Series Том 1 (Часть 2)', 'data:image/jpeg;base64,V1'],
+                    ['Series Том 2', 'data:image/jpeg;base64,V2'],
+                    ['Series Том 3', 'data:image/jpeg;base64,MAIN'],
+                    ['Series Том 4', 'data:image/jpeg;base64,MAIN'],
+                    ['Series Том 5', 'data:image/jpeg;base64,MAIN']
+                ]);
+                expect(mocks.fetchViaTab.mock.calls.map(c => c[0])).toEqual([
+                    'https://img/v1.jpg',
+                    'https://img/v2.jpg',
+                    'https://img/main.jpg',
+                    'https://img/v4-broken.jpg',
+                    'https://img/v5-hang.jpg'
+                ]);
+                expect(dm.activeDownloads.get(downloadId).coverBase64).toBe('data:image/jpeg;base64,V1');
+                expect(warnSpy).toHaveBeenCalledWith(
+                    '[DownloadManager] Failed to load cover for volume 4, falling back to default cover');
+                expect(warnSpy).toHaveBeenCalledWith(
+                    '[DownloadManager] Failed to load cover for volume 5, falling back to default cover');
+            } finally {
+                DEFERRED_SETTINGS.backgroundAttemptTimeoutMs = prevTimeout;
+                warnSpy.mockRestore();
+            }
+        });
+
+        it('populates downloadState.coverBase64 from lazy fallback when first volume has no entry', async () => {
+            const dm = new DownloadManager();
+            mocks.fetchViaTab = vi.fn(async () => ({ ok: true, base64: 'MAIN', contentType: 'image/jpeg' }));
+            const service = asService({
+                ...serviceMock,
+                fetchMangaMetadata: vi.fn(async () => ({ data: { name: 'Series', cover: 'https://img/main.jpg' } })),
+                fetchCovers: vi.fn(async () => ({
+                    data: [{ info: '2', cover: { orig: 'https://img/v2_orig.jpg' } }]
+                })),
+                fetchChaptersList: vi.fn(async () => ({ data: [createChapter('1', '1')] }))
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            const { downloadId } = await dm.startDownload({
+                slug: 'slug', serviceKey: 'mangalib', format: 'fb2', coverQuality: 'orig'
+            });
+
+            expect(exported[0].cover).toBe('data:image/jpeg;base64,MAIN');
+            expect(dm.activeDownloads.get(downloadId).coverBase64).toBe('data:image/jpeg;base64,MAIN');
+            expect(mocks.ImageCompressor.compress).toHaveBeenCalledWith('MAIN', 'image/jpeg', {
+                format: 'image/jpeg', quality: 0.92, maxWidth: 1600, maxHeight: 2400
+            });
+        });
+
+        it('works when a custom service does not define getCovers and when _createBatchSaver has no service', async () => {
+            const dm = new DownloadManager();
+            const plainService = {
+                name: 'plain',
+                attach: vi.fn(),
+                setAuthToken: vi.fn(),
+                getManga: vi.fn(async () => ({ name: 'Plain', cover: '' })),
+                fetchChapters: vi.fn(async () => [createChapter('1', '1')]),
+                fetchChapterBlocks: vi.fn(async () => [{ type: 'text', text: 'ok' }])
+            };
+            mocks.serviceRegistry.createService = vi.fn(() => plainService);
+            await dm.startDownload({ slug: 'slug', serviceKey: 'plain', format: 'fb2' });
+            expect(exported[0].cover).toBe('');
+
+            const ds = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+            ds.volumeCovers.set('1', 'https://img/v1.jpg');
+            const saver = dm._createBatchSaver(ds, exporterMock, { name: 'NoSvc' }, null);
+            saver.prefetch('1');
+            saver.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+            await saver.done();
+            expect(exported[1].cover).toBe('');
+        });
+
+        it('prefetches the active volume cover so stopping mid-volume still embeds it without abort warnings or chapter errors', async () => {
+            const dm = new DownloadManager();
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const controller = dm.createController();
+
+            mocks.fetchViaTab = vi.fn(async () => ({ ok: true, base64: 'V1_PREFETCH', contentType: 'image/jpeg' }));
+            const service = asService({
+                ...serviceMock,
+                fetchMangaMetadata: vi.fn(async () => ({ data: { name: 'Series', cover: 'https://img/main.jpg' } })),
+                fetchCovers: vi.fn(async () => ({
+                    data: [
+                        { info: '1', cover: { default: 'https://img/v1.jpg' } },
+                        { info: '2', cover: { default: 'https://img/v2.jpg' } }
+                    ]
+                })),
+                fetchChaptersList: vi.fn(async () => ({
+                    data: [createChapter('1', '1'), createChapter('1', '2'), createChapter('2', '1')]
+                })),
+                fetchChapter: vi.fn(async function (_slug, number) {
+                    if (number === '2') {
+                        controller.stop();
+                        await this.checkpoint();
+                    }
+                    return { data: { content: [{ type: 'text', text: `ch-${number}` }] } };
+                })
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            try {
+                await dm.startDownload({ slug: 'slug', serviceKey: 'mangalib', format: 'fb2', controller });
+
+                expect(exported).toHaveLength(1);
+                expect(exported[0].manga.name).toBe('Series Том 1');
+                expect(exported[0].cover).toBe('data:image/jpeg;base64,V1_PREFETCH');
+                expect(mocks.fetchViaTab.mock.calls.map(c => c[0])).toEqual(['https://img/v1.jpg']);
+                expect(warnSpy).not.toHaveBeenCalled();
+                expect(errorSpy).not.toHaveBeenCalled();
+            } finally {
+                warnSpy.mockRestore();
+                errorSpy.mockRestore();
+            }
+        });
+
+        it('silently skips cover warnings and fallback fetches when aborted before cover completes', async () => {
+            const dm = new DownloadManager();
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                const aborted = Object.assign(new Error('Download aborted'), { aborted: true });
+                mocks.fetchViaTab = vi.fn(async () => { throw aborted; });
+                const ds1 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                ds1.volumeCovers.set('1', 'https://img/v1.jpg');
+                const saver1 = dm._createBatchSaver(ds1, exporterMock, { name: 'M', cover: 'https://img/main.jpg' }, null, serviceMock);
+                ds1.controller.stop();
+                saver1.prefetch('1');
+                saver1.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver1.done();
+                expect(exported[0].cover).toBe('');
+                expect(mocks.fetchViaTab).not.toHaveBeenCalled();
+
+                const ds2 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                ds2.volumeCovers.set('1', 'https://img/v1.jpg');
+                const saver2 = dm._createBatchSaver(ds2, exporterMock, { name: 'M', cover: 'https://img/main.jpg' }, null, serviceMock);
+                saver2.prefetch('1');
+                ds2.controller.stop();
+                saver2.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver2.done();
+                expect(exported[1].cover).toBe('');
+
+                const ds3 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                const saver3 = dm._createBatchSaver(ds3, exporterMock, { name: 'M', cover: 'https://img/main.jpg' }, null, serviceMock);
+                ds3.controller.stop();
+                saver3.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver3.done();
+                expect(exported[2].cover).toBe('');
+
+                const ds4 = dm._createDownloadState({ slug: 'slug' }, serviceMock);
+                ds4.volumeCovers.set('1', 'https://img/v1.jpg');
+                mocks.fetchViaTab = vi.fn(async () => ({ ok: true, base64: 'LATE', contentType: 'image/jpeg' }));
+                const saver4 = dm._createBatchSaver(ds4, exporterMock, { name: 'M' }, null, serviceMock);
+                saver4.enqueue([{ title: 'c1', content: [] }], '1', 1, 50);
+                await saver4.done();
+                expect(exported[3].cover).toBe('data:image/jpeg;base64,LATE');
+
+                expect(warnSpy).not.toHaveBeenCalled();
+            } finally {
+                warnSpy.mockRestore();
+            }
         });
     });
 });

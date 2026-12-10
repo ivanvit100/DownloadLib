@@ -79,6 +79,21 @@ function toResponse(result) {
 }
 
 /**
+ * Отбирает активные необязательные параметры обработки изображений для
+ * передачи в processChapterContent, не засоряя объект опций флагами false/null.
+ * @param {object} opts - Параметры обработки изображений.
+ * @returns {object} Объект с заданными флагами и значениями.
+ */
+function pickImageProcessOpts(opts) {
+    const out = {};
+    for (const key of ['skipCompression', 'grayscale', 'clampLevels', 'autoCrop'])
+        if (opts[key]) out[key] = true;
+    if (opts.compressionFormat) out.compressionFormat = opts.compressionFormat;
+    if (opts.compressionQuality != null) out.compressionQuality = opts.compressionQuality;
+    return out;
+}
+
+/**
  * Базовый класс сервиса-парсера сайта: реализует общий контракт получения
  * метаданных, списка глав и содержимого главы через REST API cdnlibs.org-совместимых
  * сервисов. Все запросы выполняются во вкладке сервиса через один метод _request
@@ -199,6 +214,19 @@ export class BaseService {
     }
 
     /**
+     * Загружает список обложек всех томов тайтла по slug.
+     * @param {string} slug - Slug тайтла.
+     * @returns {Promise<object>} Разобранный JSON-ответ API ({data: […]}).
+     * @throws {Error} Если запрос завершился ошибкой или ответ не разобрался.
+     */
+    async fetchCovers(slug) {
+        if (!this.baseUrl) return { data: [] };
+        const url = `${this.baseUrl}/api/manga/${slug}/covers`;
+        createLogger(this.name).debug('Fetching covers:', url);
+        return await this._request(url, { what: 'обложки томов' });
+    }
+
+    /**
      * Загружает данные одной главы тайтла по номеру тома/главы.
      * @param {string} slug - Slug тайтла.
      * @param {*} number - Номер главы.
@@ -241,6 +269,25 @@ export class BaseService {
     }
 
     /**
+     * Список обложек томов тайтла без обёртки ответа API. Вызывает fetchCovers,
+     * поэтому учитывает его переопределение в подклассе. При ошибке (кроме
+     * остановки загрузки) возвращает пустой массив, чтобы загрузка продолжилась
+     * с общей обложкой тайтла и не ломала сервисные плагины без /covers.
+     * @param {string} slug - Slug тайтла.
+     * @returns {Promise<object[]>} Список записей обложек томов.
+     */
+    async getCovers(slug) {
+        try {
+            const covers = unwrapData(await this.fetchCovers(slug));
+            return Array.isArray(covers) ? covers : [];
+        } catch (e) {
+            if (e?.aborted) throw e;
+            createLogger(this.name).warn('Failed to fetch volume covers, using default cover:', e);
+            return [];
+        }
+    }
+
+    /**
      * Данные главы без обёртки ответа API. Вызывает fetchChapter, поэтому
      * учитывает его переопределение в подклассе.
      * @param {string} slug - Slug тайтла.
@@ -273,7 +320,8 @@ export class BaseService {
      * imageFit?: ?object}} opts - Slug и id тайтла и параметры обработки изображений.
      * @returns {Promise<Array>} Блоки содержимого главы.
      */
-    async fetchChapterBlocks(chapter, { slug, mangaId = null, splitLongImages = false, imageFit = null }) {
+    async fetchChapterBlocks(chapter, opts) {
+        const { slug, mangaId = null, splitLongImages = false, imageFit = null } = opts;
         const raw = await this.getChapter(slug, chapter.number, chapter.volume || '1', chapter.branchId ?? null);
         const content = raw?.content || raw;
         const extracted = this.extractText ? this.extractText(content) : content;
@@ -284,7 +332,8 @@ export class BaseService {
             mangaSlug: slug,
             mangaId,
             splitLongImages,
-            imageFit
+            imageFit,
+            ...pickImageProcessOpts(opts)
         });
     }
 

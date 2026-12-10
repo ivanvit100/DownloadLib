@@ -87,6 +87,7 @@ describe('CdnLibsService: image server', () => {
 
     it('Uses imagesDomain with compression without imageServers', () => {
         expect(service()._activeServer()).toEqual({ domain: 'https://img.test', compress: true });
+        expect(service({ imagesDomain: '' })._activeServer()).toEqual({ domain: '', compress: true });
     });
 
     it('Prefers the server chosen by the user, then defaultImageServer, then compression', () => {
@@ -121,9 +122,13 @@ describe('CdnLibsService.loadPage', () => {
         expect(parts).toEqual([{ base64: 'RAW:image/webp', contentType: 'image/webp' }]);
     });
 
-    it('Passes the image fit of the download', async () => {
-        await service().loadPage('/a.png', { imageFit: { maxWidth: 560, maxHeight: 740 } });
-        expect(ImageCompressor.process.mock.calls[0][2]).toMatchObject({ maxWidth: 560, maxHeight: 740 });
+    it('Passes the image fit, grayscale, clampLevels and autoCrop options of the download', async () => {
+        await service().loadPage('/a.png', {
+            imageFit: { maxWidth: 560, maxHeight: 740 }, grayscale: true, clampLevels: true, autoCrop: true
+        });
+        expect(ImageCompressor.process.mock.calls[0][2]).toMatchObject({
+            maxWidth: 560, maxHeight: 740, grayscale: true, clampLevels: true, autoCrop: true
+        });
     });
 
     it('Splits long pages only when both the config and the download allow it', async () => {
@@ -143,6 +148,52 @@ describe('CdnLibsService.loadPage', () => {
         const svc = service({ imageServers: { compression: { domain: 'https://o.test', compress: false } } });
         await expect(svc.loadPage('/a.png', { splitLongImages: true })).resolves.toEqual([{ base64: 'RAW', contentType: 'image/png' }]);
         expect(ImageCompressor.process).not.toHaveBeenCalled();
+    });
+
+    it('Skips ImageCompressor when skipCompression is enabled without imageFit', async () => {
+        const svc = service({ splitLongImages: true });
+        await expect(svc.loadPage('/a.png', { splitLongImages: true, skipCompression: true }))
+            .resolves.toEqual([{ base64: 'RAW', contentType: 'image/png' }]);
+        expect(ImageCompressor.process).not.toHaveBeenCalled();
+
+        await svc.loadPage('/b.png', { skipCompression: true, imageFit: { maxWidth: 560, maxHeight: 740 } });
+        expect(ImageCompressor.process).toHaveBeenCalledTimes(1);
+    });
+
+    it('Falls back to another configured image server when the active server fails', async () => {
+        const servers = {
+            compression: { domain: 'https://primary.test', compress: true },
+            avif: { domain: 'https://fallback.test', compress: false },
+            duplicate: { domain: 'https://primary.test', compress: true },
+            empty: { label: 'Empty' }
+        };
+        const svc = service({ imageServers: servers, defaultImageServer: 'compression' });
+        const cache = new Map();
+
+        fetchViaTab
+            .mockResolvedValueOnce({ ok: false, status: 404, noTab: false, error: 'HTTP 404' })
+            .mockResolvedValueOnce({ ok: true, status: 200, noTab: false, base64: 'AVIF_RAW', contentType: 'image/avif' });
+
+        const parts = await svc.loadPage('/a.png', {}, cache);
+        expect(fetchViaTab.mock.calls.map(([url]) => url)).toEqual([
+            'https://primary.test/a.png',
+            'https://fallback.test/a.png'
+        ]);
+        expect(parts).toEqual([{ base64: 'AVIF_RAW', contentType: 'image/avif' }]);
+        expect(ImageCompressor.process).not.toHaveBeenCalled();
+        expect(cache.get('https://primary.test/a.png')).toEqual(parts);
+    });
+
+    it('Does not retry an absolute page URL against fallback image servers', async () => {
+        const servers = {
+            compression: { domain: 'https://primary.test', compress: true },
+            avif: { domain: 'https://fallback.test', compress: true }
+        };
+        const svc = service({ imageServers: servers });
+        fetchViaTab.mockResolvedValue({ ok: false, status: 404, noTab: false, error: 'HTTP 404' });
+
+        await expect(svc.loadPage('https://external.example/page.png')).resolves.toBeNull();
+        expect(fetchViaTab).toHaveBeenCalledTimes(1);
     });
 
     it('Returns null when the page reference or the image is bad', async () => {
@@ -292,6 +343,37 @@ describe('CdnLibsService.processChapterContent', () => {
         await svc.processChapterContent([], null, { chapterMeta: { pages: pages(2) } });
         expect(defer.mock.calls.map(([label]) => label)).toEqual([1, 2]);
         expect(onPageProgress.mock.calls).toEqual([[1, 2], [2, 2]]);
+    });
+
+    it('Forwards skipCompression from processChapterContent to loadPage', async () => {
+        const svc = service();
+        const blocks = await svc.processChapterContent([], null, {
+            chapterMeta: { pages: pages(1) }, skipCompression: true
+        });
+        expect(ImageCompressor.process).not.toHaveBeenCalled();
+        expect(blocks).toMatchObject([{ type: 'image', data: { base64: 'RAW', contentType: 'image/png' } }]);
+    });
+
+    it('Forwards grayscale, clampLevels, autoCrop and format from processChapterContent to ImageCompressor', async () => {
+        await service().processChapterContent([], null, {
+            chapterMeta: { pages: pages(1) },
+            compressionFormat: 'image/png+gray4',
+            compressionQuality: 0.85,
+            imageFit: { maxWidth: 1264, maxHeight: 1680, matchOrientation: true },
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        });
+        expect(ImageCompressor.process).toHaveBeenCalledWith('RAW', 'image/png', expect.objectContaining({
+            format: 'image/png+gray4',
+            quality: 0.85,
+            maxWidth: 1264,
+            maxHeight: 1680,
+            matchOrientation: true,
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        }));
     });
 
     it('Still updates a status element passed by old callers', async () => {

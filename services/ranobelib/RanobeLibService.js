@@ -350,7 +350,7 @@ export class RanobeLibService extends BaseService {
      * @returns {Promise<?{type: 'image', data: {base64: string, contentType: string}}>}
      * Готовый блок изображения, либо null, если ни одно расширение не подошло.
      */
-    async _processImageBlock(block, attachmentMap, mangaId, chapterId, compressOpts = {}) {
+    async _processImageBlock(block, attachmentMap, mangaId, chapterId, compressOpts = {}, skipCompression = false) {
         const isFullUrl = /^https?:\/\//i.test(block.src);
         const isAbsolutePath = /^(?:\/\/|\/)/.test(block.src);
         const isPlainUuid = !isFullUrl && !isAbsolutePath && !/\.(?:jpg|jpeg|png|webp|gif)$/i.test(block.src);
@@ -362,12 +362,15 @@ export class RanobeLibService extends BaseService {
 
         const baseUrl = this._resolveBaseUrl(block.src, mangaId, chapterId);
         const extensions = [originalExt, ...['jpg', 'jpeg', 'png', 'webp', 'gif'].filter(e => e !== originalExt)];
+        const bypassCompression = skipCompression && !compressOpts.maxWidth && !compressOpts.maxHeight;
 
         for (const ext of extensions) {
             try {
                 const raw = await this._fetchImageWithExt(baseUrl, ext);
                 if (raw) {
-                    const data = await ImageCompressor.compress(raw.base64, raw.contentType, compressOpts);
+                    const data = bypassCompression
+                        ? raw
+                        : await ImageCompressor.compress(raw.base64, raw.contentType, compressOpts);
                     return { type: 'image', data };
                 }
             } catch (e) {
@@ -399,7 +402,10 @@ export class RanobeLibService extends BaseService {
         const compressOpts = {
             format: opts.compressionFormat || 'image/jpeg',
             quality: opts.compressionQuality || 0.92,
-            ...opts.imageFit
+            ...opts.imageFit,
+            ...(opts.grayscale ? { grayscale: true } : {}),
+            ...(opts.clampLevels ? { clampLevels: true } : {}),
+            ...(opts.autoCrop ? { autoCrop: true } : {})
         };
 
         const slots = [];
@@ -423,7 +429,7 @@ export class RanobeLibService extends BaseService {
                 next += 1;
                 const load = async () => {
                     const imageResult = await this._processImageBlock(
-                        block, attachmentMap, mangaId, chapterId, compressOpts);
+                        block, attachmentMap, mangaId, chapterId, compressOpts, !!opts.skipCompression);
                     return imageResult ? [imageResult] : null;
                 };
                 const blocks = await this.loadImageOrDefer(number, load);

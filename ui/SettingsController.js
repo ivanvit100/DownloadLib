@@ -11,10 +11,14 @@ import { collectDiagnostics, formatDiagnostics } from '../core/Diagnostics.js';
 import { PluginManager } from '../core/PluginManager.js';
 import { RateLimitClient } from '../core/RateLimitClient.js';
 import {
-    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
-    PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY,
-    RANGE_MODE_VOLUMES, readPartLimitMode, readRangeMode, settingsStorage
+    COVER_QUALITY_KEY, DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, IMAGE_AUTO_CROP_KEY,
+    IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY,
+    IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
+    normalizeImageDimension, normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE,
+    RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readCoverQuality, readImageSettings, readPartLimitMode,
+    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../core/UserSettings.js';
+import { serviceRegistry } from '../services/ServiceRegistry.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
 
 const log = createLogger('SettingsController');
@@ -24,6 +28,15 @@ const RANGE_MODE_BUTTONS = { [RANGE_MODE_CHAPTERS]: 'rangeModeChapters', [RANGE_
 
 /** Кнопки переключателя ограничения части файла: id кнопки по режиму. */
 const PART_LIMIT_BUTTONS = { [PART_LIMIT_SIZE]: 'partLimitSize', [PART_LIMIT_CHAPTERS]: 'partLimitChapters' };
+
+/** Идентификаторы полей обработки изображений, отключаемых при «Без пережатия». */
+const IMAGE_PROCESSING_CONTROL_IDS = [
+    'settingsImageFormat', 'settingsImageQuality', 'settingsImageMaxWidth', 'settingsImageMaxHeight',
+    'settingsImageGrayscale', 'settingsImageClampLevels', 'settingsImageAutoCrop', 'saveImageSettingsBtn'
+];
+
+/** Строки, скрываемые для 4-битного ч/б PNG без потерь (качество % и отдельный флаг Ч/Б). */
+const GRAY4_HIDDEN_ROW_IDS = ['imageQualityRow', 'imageGrayscaleRow'];
 
 /**
  * Синглтон-контроллер экрана настроек расширения.
@@ -40,8 +53,12 @@ export const SettingsController = {
         this._renderMaxSize();
         this._renderMaxChapters();
         this._renderPartLimitMode();
+        this._renderCoverQuality();
+        this._renderSkipCompression();
+        this._renderImageSettings();
         this._renderFitFb2Images();
         this._renderRangeMode();
+        this._renderImageServers();
         this._renderPlugins();
         this._renderDebugInfo();
         this._bindEvents(onBack);
@@ -98,6 +115,144 @@ export const SettingsController = {
     },
 
     /**
+     * Выбирает сохранённый размер обложек томов (стандартные / оригинал).
+     * @returns {void}
+     */
+    _renderCoverQuality() {
+        const select = $el('settingsCoverQuality');
+        if (!select) return;
+        select.value = readCoverQuality();
+    },
+
+    /**
+     * Отмечает чекбокс «Без пережатия картинок» согласно сохранённому значению
+     * и синхронизирует доступность полей перекодирования изображений.
+     * @returns {void}
+     */
+    _renderSkipCompression() {
+        const checkbox = $el('settingsSkipCompression');
+        if (!checkbox) return;
+        const skipped = readSkipCompression();
+        checkbox.checked = skipped;
+        this._applySkipCompressionState(skipped);
+    },
+
+    /**
+     * Включает или блокирует поля конвертации изображений в зависимости от
+     * состояния флага «Без пережатия картинок» и скрывает неприменимые для
+     * 4-bit PNG строки («Качество %» и «Ч/Б»).
+     * @param {boolean} disabled - true, если пережатие отключено.
+     * @returns {void}
+     */
+    _applySkipCompressionState(disabled) {
+        $el('imageProcessingFields')?.classList.toggle('is-disabled', disabled);
+        const isGray4 = $el('settingsImageFormat')?.value === IMAGE_FORMAT_PNG_GRAY4;
+        for (const rowId of GRAY4_HIDDEN_ROW_IDS)
+            setDisplay(rowId, isGray4 ? 'none' : '');
+        for (const id of IMAGE_PROCESSING_CONTROL_IDS) {
+            const el = $el(id);
+            if (el) el.disabled = disabled;
+        }
+    },
+
+    /**
+     * Заполняет поля настроек обработки изображений (формат, качество,
+     * максимальные ширина/высота, Ч/Б, чистка уровней, автообрезка полей)
+     * сохранёнными значениями.
+     * @returns {void}
+     */
+    _renderImageSettings() {
+        const { format, quality, maxWidth, maxHeight, grayscale, clampLevels, autoCrop } = readImageSettings();
+        const formatSelect = $el('settingsImageFormat');
+        if (formatSelect) formatSelect.value = format;
+        const qualityInput = $el('settingsImageQuality');
+        if (qualityInput) qualityInput.value = quality;
+        const widthInput = $el('settingsImageMaxWidth');
+        if (widthInput) widthInput.value = maxWidth ? String(maxWidth) : '';
+        const heightInput = $el('settingsImageMaxHeight');
+        if (heightInput) heightInput.value = maxHeight ? String(maxHeight) : '';
+        const grayscaleCheckbox = $el('settingsImageGrayscale');
+        if (grayscaleCheckbox) grayscaleCheckbox.checked = grayscale;
+        const clampCheckbox = $el('settingsImageClampLevels');
+        if (clampCheckbox) clampCheckbox.checked = clampLevels;
+        const autoCropCheckbox = $el('settingsImageAutoCrop');
+        if (autoCropCheckbox) autoCropCheckbox.checked = autoCrop;
+        this._applySkipCompressionState(readSkipCompression());
+    },
+
+    /**
+     * Нормализует и сохраняет числовые параметры обработки изображений
+     * (качество, максимальные ширину и высоту).
+     * @returns {void}
+     */
+    _saveImageNumericSettings() {
+        const qualityInput = $el('settingsImageQuality');
+        if (qualityInput) {
+            const quality = normalizeImageQuality(qualityInput.value);
+            qualityInput.value = quality;
+            settingsStorage.set(IMAGE_QUALITY_KEY, quality);
+        }
+
+        for (const [id, key] of [
+            ['settingsImageMaxWidth', IMAGE_MAX_WIDTH_KEY],
+            ['settingsImageMaxHeight', IMAGE_MAX_HEIGHT_KEY]
+        ]) {
+            const input = $el(id);
+            if (!input) continue;
+            const dim = normalizeImageDimension(input.value);
+            const text = dim ? String(dim) : '';
+            input.value = text;
+            settingsStorage.set(key, text);
+        }
+    },
+
+    /**
+     * Навешивает обработчики на поля секции обработки изображений.
+     * @returns {void}
+     */
+    _bindImageSettings() {
+        const coverQualitySelect = $el('settingsCoverQuality');
+        if (coverQualitySelect) {
+            coverQualitySelect.addEventListener('change', () =>
+                settingsStorage.set(COVER_QUALITY_KEY, coverQualitySelect.value));
+        }
+
+        const formatSelect = $el('settingsImageFormat');
+        if (formatSelect) {
+            formatSelect.addEventListener('change', () => {
+                settingsStorage.set(IMAGE_FORMAT_KEY, formatSelect.value);
+                this._applySkipCompressionState(readSkipCompression());
+            });
+        }
+
+        for (const [id, key] of [
+            ['settingsImageGrayscale', IMAGE_GRAYSCALE_KEY],
+            ['settingsImageClampLevels', IMAGE_CLAMP_LEVELS_KEY],
+            ['settingsImageAutoCrop', IMAGE_AUTO_CROP_KEY]
+        ]) {
+            const checkbox = $el(id);
+            if (checkbox) checkbox.addEventListener('change', () => settingsStorage.set(key, checkbox.checked));
+        }
+
+        for (const id of ['settingsImageQuality', 'settingsImageMaxWidth', 'settingsImageMaxHeight'])
+            $el(id)?.addEventListener('change', () => this._saveImageNumericSettings());
+
+        const saveBtn = $el('saveImageSettingsBtn');
+        if (saveBtn) {
+            saveBtn.addEventListener('click', () => {
+                this._saveImageNumericSettings();
+                const original = saveBtn.textContent;
+                saveBtn.textContent = '✓ Сохранено';
+                saveBtn.disabled = true;
+                setTimeout(() => {
+                    saveBtn.textContent = original;
+                    saveBtn.disabled = readSkipCompression();
+                }, 1500);
+            });
+        }
+    },
+
+    /**
      * Отмечает чекбокс вписывания изображений FB2 в страницу согласно сохранённому значению.
      * @returns {void}
      */
@@ -105,6 +260,70 @@ export const SettingsController = {
         const checkbox = $el('settingsFitFb2Images');
         if (!checkbox) return;
         checkbox.checked = settingsStorage.get(FIT_FB2_IMAGES_KEY) === 'true';
+    },
+
+    /**
+     * Отрисовывает выбор сервера изображений для каждого зарегистрированного
+     * сервиса, у которого в конфиге описано больше одного сервера (`imageServers`).
+     * @returns {void}
+     */
+    _renderImageServers() {
+        const list = $el('imageServersList');
+        if (!list) return;
+
+        const configurable = serviceRegistry.getAllServices().filter(service => {
+            const servers = service?.config?.imageServers;
+            return servers && Object.keys(servers).length > 1;
+        });
+
+        list.replaceChildren();
+        if (!configurable.length) {
+            setDisplay('imageServersSection', 'none');
+            return;
+        }
+
+        setDisplay('imageServersSection', '');
+        configurable.forEach(service => list.appendChild(this._createImageServerRow(service)));
+    },
+
+    /**
+     * Создаёт строку настройки с выпадающим списком серверов изображений для сервиса.
+     * @param {{name: string, config: {label?: string, imageServers: Object<string, {label?: string}>,
+     * defaultImageServer?: string}}} service - Экземпляр сервиса.
+     * @returns {HTMLElement} DOM-элемент строки настройки.
+     */
+    _createImageServerRow(service) {
+        const { name, config } = service;
+        const storageKey = imageServerStorageKey(name);
+        const entries = Object.entries(config.imageServers);
+        const selectId = `settingsImageServer_${name}`;
+
+        const row = createEl('div', { className: 'settings-row settings-server-row' });
+        row.appendChild(createEl('label', {
+            className: 'settings-label',
+            text: config.label || name,
+            attrs: { for: selectId }
+        }));
+
+        const select = createEl('select', {
+            className: 'settings-select',
+            attrs: { id: selectId }
+        });
+
+        for (const [key, server] of entries)
+            select.appendChild(createEl('option', { text: server?.label || key, attrs: { value: key } }));
+
+        const saved = settingsStorage.get(storageKey);
+        const fallback = config.defaultImageServer || 'compression';
+        const [[firstKey]] = entries;
+        let initial = firstKey;
+        if (saved && Object.hasOwn(config.imageServers, saved)) initial = saved;
+        else if (Object.hasOwn(config.imageServers, fallback)) initial = fallback;
+        select.value = initial;
+
+        select.addEventListener('change', () => settingsStorage.set(storageKey, select.value));
+        row.appendChild(select);
+        return row;
     },
 
     /**
@@ -313,6 +532,16 @@ export const SettingsController = {
                 }, 1500);
             });
         }
+
+        const skipCompressionCheckbox = $el('settingsSkipCompression');
+        if (skipCompressionCheckbox) {
+            skipCompressionCheckbox.addEventListener('change', () => {
+                settingsStorage.set(SKIP_COMPRESSION_KEY, skipCompressionCheckbox.checked);
+                this._applySkipCompressionState(skipCompressionCheckbox.checked);
+            });
+        }
+
+        this._bindImageSettings();
 
         const fitFb2ImagesCheckbox = $el('settingsFitFb2Images');
         if (fitFb2ImagesCheckbox) {

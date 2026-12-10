@@ -256,7 +256,41 @@ describe('PopupController', () => {
         controller.currentServiceKey = 'ranobelib';
         await controller.startDownload();
         expect(controller.downloadManager.startDownload).toHaveBeenCalledWith(
-            expect.objectContaining({ maxSizeMB: 150 })
+            expect.objectContaining({ maxSizeMB: 150, skipCompression: false })
+        );
+    });
+
+    it('startDownload forwards skipCompression, coverQuality and imageSettings from localStorage', async () => {
+        const controller = new PopupController();
+        const stored = {
+            manga_parser_skip_compression: 'true',
+            manga_parser_cover_quality: 'orig',
+            manga_parser_image_format: 'image/webp',
+            manga_parser_image_quality: '85',
+            manga_parser_image_max_width: '1264',
+            manga_parser_image_max_height: '1680',
+            manga_parser_image_grayscale: 'true',
+            manga_parser_image_clamp_levels: 'true',
+            manga_parser_image_auto_crop: 'true'
+        };
+        global.localStorage.getItem = vi.fn((key) => stored[key] ?? null);
+        controller.currentSlug = 'slug';
+        controller.currentServiceKey = 'mangalib';
+        await controller.startDownload();
+        expect(controller.downloadManager.startDownload).toHaveBeenCalledWith(
+            expect.objectContaining({
+                skipCompression: true,
+                coverQuality: 'orig',
+                imageSettings: {
+                    format: 'image/webp',
+                    quality: 85,
+                    maxWidth: 1264,
+                    maxHeight: 1680,
+                    grayscale: true,
+                    clampLevels: true,
+                    autoCrop: true
+                }
+            })
         );
     });
 

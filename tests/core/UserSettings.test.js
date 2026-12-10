@@ -1,8 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-    DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, MAX_CHAPTERS_KEY, MAX_SIZE_KEY, PART_LIMIT_CHAPTERS,
-    PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES,
-    readPartLimit, readPartLimitMode, readRangeMode, settingsStorage
+    COVER_QUALITY_DEFAULT, COVER_QUALITY_KEY, COVER_QUALITY_ORIG, DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_CHAPTERS,
+    DEFAULT_MAX_SIZE_MB, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_KEY,
+    IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY, IMAGE_MAX_WIDTH_KEY,
+    IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY, normalizeImageDimension,
+    normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS,
+    RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readCoverQuality, readImageSettings, readPartLimit, readPartLimitMode,
+    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../../core/UserSettings.js';
 
 beforeEach(() => localStorage.clear());
@@ -68,6 +72,94 @@ describe('core/UserSettings', () => {
             localStorage.setItem(MAX_SIZE_KEY, 'x');
             localStorage.setItem(MAX_CHAPTERS_KEY, 'y');
             expect(readPartLimit()).toEqual({ maxSizeMB: 200, maxChapters: 50 });
+        });
+    });
+
+    describe('readSkipCompression and imageServerStorageKey', () => {
+        it('Defaults skipCompression to false and reads "true" as true', () => {
+            expect(SKIP_COMPRESSION_KEY).toBe('manga_parser_skip_compression');
+            expect(readSkipCompression()).toBe(false);
+            localStorage.setItem(SKIP_COMPRESSION_KEY, 'true');
+            expect(readSkipCompression()).toBe(true);
+            localStorage.setItem(SKIP_COMPRESSION_KEY, 'false');
+            expect(readSkipCompression()).toBe(false);
+        });
+
+        it('Builds the per-service image server storage key', () => {
+            expect(imageServerStorageKey('mangalib')).toBe('mangalib_image_server');
+            expect(imageServerStorageKey('hlib')).toBe('hlib_image_server');
+        });
+    });
+
+    describe('image processing settings', () => {
+        it('Normalizes image quality within 50..100 with default 92', () => {
+            expect(DEFAULT_IMAGE_QUALITY).toBe(92);
+            expect(normalizeImageQuality(null)).toBe(92);
+            expect(normalizeImageQuality('')).toBe(92);
+            expect(normalizeImageQuality('abc')).toBe(92);
+            expect(normalizeImageQuality('10')).toBe(50);
+            expect(normalizeImageQuality(85)).toBe(85);
+            expect(normalizeImageQuality('150')).toBe(100);
+        });
+
+        it('Normalizes image dimensions to 0 or 100..10000', () => {
+            expect(normalizeImageDimension(null)).toBe(0);
+            expect(normalizeImageDimension('')).toBe(0);
+            expect(normalizeImageDimension('abc')).toBe(0);
+            expect(normalizeImageDimension('0')).toBe(0);
+            expect(normalizeImageDimension('-200')).toBe(0);
+            expect(normalizeImageDimension('50')).toBe(100);
+            expect(normalizeImageDimension('1264')).toBe(1264);
+            expect(normalizeImageDimension('50000')).toBe(10000);
+        });
+
+        it('Reads default and stored image settings from localStorage', () => {
+            expect(readImageSettings()).toEqual({
+                format: IMAGE_FORMAT_JPEG,
+                quality: 92,
+                maxWidth: 0,
+                maxHeight: 0,
+                grayscale: false,
+                clampLevels: false,
+                autoCrop: false
+            });
+
+            localStorage.setItem(IMAGE_FORMAT_KEY, IMAGE_FORMAT_WEBP);
+            localStorage.setItem(IMAGE_QUALITY_KEY, '80');
+            localStorage.setItem(IMAGE_MAX_WIDTH_KEY, '1264');
+            localStorage.setItem(IMAGE_MAX_HEIGHT_KEY, '1680');
+            localStorage.setItem(IMAGE_GRAYSCALE_KEY, 'true');
+            localStorage.setItem(IMAGE_CLAMP_LEVELS_KEY, 'true');
+            localStorage.setItem(IMAGE_AUTO_CROP_KEY, 'true');
+
+            expect(readImageSettings()).toEqual({
+                format: IMAGE_FORMAT_WEBP,
+                quality: 80,
+                maxWidth: 1264,
+                maxHeight: 1680,
+                grayscale: true,
+                clampLevels: true,
+                autoCrop: true
+            });
+
+            localStorage.setItem(IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4);
+            expect(readImageSettings().format).toBe(IMAGE_FORMAT_PNG_GRAY4);
+
+            localStorage.setItem(IMAGE_FORMAT_KEY, 'image/bmp');
+            expect(readImageSettings().format).toBe(IMAGE_FORMAT_JPEG);
+        });
+    });
+
+    describe('readCoverQuality', () => {
+        it.each([
+            [null, COVER_QUALITY_DEFAULT],
+            ['default', COVER_QUALITY_DEFAULT],
+            ['orig', COVER_QUALITY_ORIG],
+            ['bogus', COVER_QUALITY_DEFAULT]
+        ])('Reads the stored cover quality %s as %s', (stored, expected) => {
+            expect(COVER_QUALITY_KEY).toBe('manga_parser_cover_quality');
+            if (stored !== null) localStorage.setItem(COVER_QUALITY_KEY, stored);
+            expect(readCoverQuality()).toBe(expected);
         });
     });
 });

@@ -516,6 +516,40 @@ describe('BaseService API methods', () => {
         const chapters = await new PluginService(config).fetchChapters('s');
         expect(chapters.map(ch => `${ch.volume}/${ch.number}`)).toEqual(['1/9', '1/10', '2/1']);
     });
+
+    it('fetchCovers requests /covers when baseUrl is set and returns empty data without baseUrl', async () => {
+        const { svc } = service();
+        mocks.requestViaTab.mockResolvedValue(reply(200, { text: '{"data":[{"info":"1","cover":{"default":"u1"}}]}' }));
+        await expect(svc.fetchCovers('slug')).resolves.toEqual({ data: [{ info: '1', cover: { default: 'u1' } }] });
+        expect(mocks.requestViaTab.mock.calls[0][0]).toBe('https://test.com/api/manga/slug/covers');
+
+        const { svc: noBase } = service({ name: 'NoBase' });
+        await expect(noBase.fetchCovers('slug')).resolves.toEqual({ data: [] });
+        expect(mocks.requestViaTab).toHaveBeenCalledTimes(1);
+    });
+
+    it('getCovers unwraps array responses, tolerates non-arrays/HTTP/noTab errors, and rethrows abort errors', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { svc } = service();
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(200, { text: '{"data":[{"info":"1"}]}' }));
+        await expect(svc.getCovers('slug')).resolves.toEqual([{ info: '1' }]);
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(200, { text: '{"data":null}' }));
+        await expect(svc.getCovers('slug')).resolves.toEqual([]);
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(404));
+        await expect(svc.getCovers('slug')).resolves.toEqual([]);
+        expect(warn).toHaveBeenCalledWith(
+            '[TestService] Failed to fetch volume covers, using default cover:', expect.any(Error));
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(0, { ok: false, noTab: true }));
+        await expect(svc.getCovers('slug')).resolves.toEqual([]);
+
+        const aborted = Object.assign(new Error('Download aborted'), { aborted: true });
+        vi.spyOn(svc, 'fetchCovers').mockRejectedValueOnce(aborted);
+        await expect(svc.getCovers('slug')).rejects.toBe(aborted);
+    });
 });
 
 describe('BaseService.fetchChapterBlocks', () => {
@@ -557,6 +591,31 @@ describe('BaseService.fetchChapterBlocks', () => {
         const result = await svc.fetchChapterBlocks({ number: '1', volume: '1' }, { slug: 's' });
         expect(result.extracted).toEqual([{ type: 'text', text: 'direct' }]);
         expect(result.opts).toMatchObject({ mangaId: null, splitLongImages: false, imageFit: null });
+    });
+
+    it('Forwards skipCompression and image conversion options to processChapterContent when provided', async () => {
+        class Service extends BaseService {
+            fetchChapter = vi.fn(async () => ({ data: { pages: ['p1'] } }));
+            processChapterContent = vi.fn(async (_extracted, _status, opts) => opts);
+        }
+        const svc = new Service(config);
+        const opts = await svc.fetchChapterBlocks({ number: '1', volume: '1' }, {
+            slug: 's',
+            skipCompression: true,
+            compressionFormat: 'image/webp',
+            compressionQuality: 0.85,
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        });
+        expect(opts).toMatchObject({
+            skipCompression: true,
+            compressionFormat: 'image/webp',
+            compressionQuality: 0.85,
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        });
     });
 });
 

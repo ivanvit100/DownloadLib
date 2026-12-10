@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({}));
 vi.mock('../../core/PluginManager.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'PluginManager'));
 vi.mock('../../core/RateLimitClient.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'RateLimitClient'));
 vi.mock('../../core/Diagnostics.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'collectDiagnostics', 'formatDiagnostics'));
+vi.mock('../../services/ServiceRegistry.js', async () => (await import('../helpers/ModuleMock.js')).mockExports(mocks, 'serviceRegistry'));
 
 let SettingsController;
 
@@ -18,7 +19,27 @@ function setupDOM() {
         <div id="maxSizeRow"><input id="settingsMaxSize" type="number" /></div>
         <div id="maxChaptersRow"><input id="settingsMaxChapters" type="number" /></div>
         <button id="saveMaxSizeBtn">Сохранить</button>
+        <select id="settingsCoverQuality">
+            <option value="default">Стандартные (~375px)</option>
+            <option value="orig">Оригинал (HD)</option>
+        </select>
+        <input id="settingsSkipCompression" type="checkbox" />
+        <div id="imageProcessingFields">
+            <select id="settingsImageFormat">
+                <option value="image/jpeg">JPEG</option>
+                <option value="image/webp">WebP</option>
+                <option value="image/png+gray4">PNG 4-bit (E-Ink Ч/Б)</option>
+            </select>
+            <div id="imageQualityRow"><input id="settingsImageQuality" type="number" /></div>
+            <input id="settingsImageMaxWidth" type="number" />
+            <input id="settingsImageMaxHeight" type="number" />
+            <div id="imageGrayscaleRow"><input id="settingsImageGrayscale" type="checkbox" /></div>
+            <input id="settingsImageClampLevels" type="checkbox" />
+            <input id="settingsImageAutoCrop" type="checkbox" />
+            <button id="saveImageSettingsBtn">Применить</button>
+        </div>
         <input id="settingsFitFb2Images" type="checkbox" />
+        <div id="imageServersSection" style="display:none"><div id="imageServersList"></div></div>
         <button id="rangeModeChapters" class="settings-toggle-btn" data-mode="chapters"></button>
         <button id="rangeModeVolumes" class="settings-toggle-btn" data-mode="volumes"></button>
         <div id="pluginList"></div>
@@ -40,6 +61,9 @@ async function loadModule() {
     mocks.RateLimitClient = {
         getLimit: vi.fn(async () => 85),
         setLimit: vi.fn(async value => Number(value))
+    };
+    mocks.serviceRegistry = {
+        getAllServices: vi.fn(() => [])
     };
     ({ SettingsController } = await import('../../ui/SettingsController.js'));
 }
@@ -164,6 +188,238 @@ describe('_renderPartLimitMode()', () => {
             .forEach(id => document.getElementById(id).remove());
         expect(() => SettingsController._renderPartLimitMode()).not.toThrow();
         expect(() => SettingsController._bindEvents()).not.toThrow();
+    });
+});
+
+describe('_renderCoverQuality()', () => {
+    it('returns early when element absent', () => {
+        document.getElementById('settingsCoverQuality').remove();
+        expect(() => SettingsController._renderCoverQuality()).not.toThrow();
+        expect(() => SettingsController._bindImageSettings()).not.toThrow();
+    });
+
+    it('defaults to "default", reflects stored "orig", persists change and stays enabled with skipCompression', () => {
+        SettingsController.init();
+        const select = document.getElementById('settingsCoverQuality');
+        expect(select.value).toBe('default');
+
+        localStorage.setItem('manga_parser_cover_quality', 'orig');
+        SettingsController._renderCoverQuality();
+        expect(select.value).toBe('orig');
+
+        select.value = 'default';
+        select.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_cover_quality')).toBe('default');
+
+        const skip = document.getElementById('settingsSkipCompression');
+        skip.checked = true;
+        skip.dispatchEvent(new Event('change'));
+        expect(select.disabled).toBe(false);
+    });
+});
+
+describe('_renderSkipCompression()', () => {
+    it('returns early when element absent', () => {
+        document.getElementById('settingsSkipCompression').remove();
+        expect(() => SettingsController._renderSkipCompression()).not.toThrow();
+    });
+
+    it('unchecks by default when localStorage empty', () => {
+        SettingsController._renderSkipCompression();
+        expect(document.getElementById('settingsSkipCompression').checked).toBe(false);
+    });
+
+    it('checks when stored value is "true"', () => {
+        localStorage.setItem('manga_parser_skip_compression', 'true');
+        SettingsController._renderSkipCompression();
+        expect(document.getElementById('settingsSkipCompression').checked).toBe(true);
+        expect(document.getElementById('imageProcessingFields').classList.contains('is-disabled')).toBe(true);
+        expect(document.getElementById('settingsImageFormat').disabled).toBe(true);
+        expect(document.getElementById('saveImageSettingsBtn').disabled).toBe(true);
+    });
+});
+
+describe('image processing settings', () => {
+    it('renders defaults and stored values and handles missing elements', () => {
+        SettingsController._renderImageSettings();
+        expect(document.getElementById('settingsImageFormat').value).toBe('image/jpeg');
+        expect(document.getElementById('settingsImageQuality').value).toBe('92');
+        expect(document.getElementById('settingsImageMaxWidth').value).toBe('');
+        expect(document.getElementById('settingsImageMaxHeight').value).toBe('');
+        expect(document.getElementById('settingsImageGrayscale').checked).toBe(false);
+        expect(document.getElementById('settingsImageClampLevels').checked).toBe(false);
+        expect(document.getElementById('settingsImageAutoCrop').checked).toBe(false);
+
+        localStorage.setItem('manga_parser_image_format', 'image/webp');
+        localStorage.setItem('manga_parser_image_quality', '85');
+        localStorage.setItem('manga_parser_image_max_width', '1264');
+        localStorage.setItem('manga_parser_image_max_height', '1680');
+        localStorage.setItem('manga_parser_image_grayscale', 'true');
+        localStorage.setItem('manga_parser_image_clamp_levels', 'true');
+        localStorage.setItem('manga_parser_image_auto_crop', 'true');
+
+        SettingsController._renderImageSettings();
+        expect(document.getElementById('settingsImageFormat').value).toBe('image/webp');
+        expect(document.getElementById('settingsImageQuality').value).toBe('85');
+        expect(document.getElementById('settingsImageMaxWidth').value).toBe('1264');
+        expect(document.getElementById('settingsImageMaxHeight').value).toBe('1680');
+        expect(document.getElementById('settingsImageGrayscale').checked).toBe(true);
+        expect(document.getElementById('settingsImageClampLevels').checked).toBe(true);
+        expect(document.getElementById('settingsImageAutoCrop').checked).toBe(true);
+
+        document.getElementById('imageProcessingFields').remove();
+        expect(() => SettingsController._renderImageSettings()).not.toThrow();
+        expect(() => SettingsController._saveImageNumericSettings()).not.toThrow();
+        expect(() => SettingsController._bindImageSettings()).not.toThrow();
+    });
+
+    it('persists format, grayscale, quality and dimensions, and toggles disabled state with skipCompression', () => {
+        vi.useFakeTimers();
+        SettingsController.init();
+
+        const format = document.getElementById('settingsImageFormat');
+        format.value = 'image/webp';
+        format.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_format')).toBe('image/webp');
+
+        const grayscale = document.getElementById('settingsImageGrayscale');
+        grayscale.checked = true;
+        grayscale.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_grayscale')).toBe('true');
+
+        const clamp = document.getElementById('settingsImageClampLevels');
+        clamp.checked = true;
+        clamp.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_clamp_levels')).toBe('true');
+
+        const crop = document.getElementById('settingsImageAutoCrop');
+        crop.checked = true;
+        crop.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_auto_crop')).toBe('true');
+
+        const quality = document.getElementById('settingsImageQuality');
+        const qualityRow = document.getElementById('imageQualityRow');
+        const grayscaleRow = document.getElementById('imageGrayscaleRow');
+        format.value = 'image/png+gray4';
+        format.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_image_format')).toBe('image/png+gray4');
+        expect(qualityRow.style.display).toBe('none');
+        expect(grayscaleRow.style.display).toBe('none');
+        expect(clamp.disabled).toBe(false);
+        expect(crop.disabled).toBe(false);
+
+        format.value = 'image/jpeg';
+        format.dispatchEvent(new Event('change'));
+        expect(qualityRow.style.display).toBe('');
+        expect(grayscaleRow.style.display).toBe('');
+        const maxW = document.getElementById('settingsImageMaxWidth');
+        const maxH = document.getElementById('settingsImageMaxHeight');
+        quality.value = '40';
+        maxW.value = '1264';
+        maxH.value = '0';
+        quality.dispatchEvent(new Event('change'));
+        expect(quality.value).toBe('50');
+        expect(localStorage.getItem('manga_parser_image_quality')).toBe('50');
+        expect(localStorage.getItem('manga_parser_image_max_width')).toBe('1264');
+        expect(localStorage.getItem('manga_parser_image_max_height')).toBe('');
+
+        const saveBtn = document.getElementById('saveImageSettingsBtn');
+        maxH.value = '1680';
+        saveBtn.click();
+        expect(localStorage.getItem('manga_parser_image_max_height')).toBe('1680');
+        expect(saveBtn.textContent).toBe('✓ Сохранено');
+        expect(saveBtn.disabled).toBe(true);
+        vi.advanceTimersByTime(1500);
+        expect(saveBtn.textContent).toBe('Применить');
+        expect(saveBtn.disabled).toBe(false);
+
+        const skip = document.getElementById('settingsSkipCompression');
+        skip.checked = true;
+        skip.dispatchEvent(new Event('change'));
+        expect(document.getElementById('imageProcessingFields').classList.contains('is-disabled')).toBe(true);
+        expect(format.disabled).toBe(true);
+        expect(saveBtn.disabled).toBe(true);
+
+        skip.checked = false;
+        skip.dispatchEvent(new Event('change'));
+        expect(document.getElementById('imageProcessingFields').classList.contains('is-disabled')).toBe(false);
+        expect(format.disabled).toBe(false);
+    });
+});
+
+describe('_renderImageServers()', () => {
+    it('returns early when list element absent', () => {
+        document.getElementById('imageServersList').remove();
+        expect(() => SettingsController._renderImageServers()).not.toThrow();
+    });
+
+    it('hides section when no service has more than one image server', () => {
+        mocks.serviceRegistry.getAllServices = vi.fn(() => [
+            { name: 'plain', config: {} },
+            { name: 'single', config: { imageServers: { only: { domain: 'https://a.test' } } } }
+        ]);
+        SettingsController._renderImageServers();
+        expect(document.getElementById('imageServersSection').style.display).toBe('none');
+        expect(document.getElementById('imageServersList').children.length).toBe(0);
+    });
+
+    it('renders a selector per multi-server service, applies defaults/saved values and persists changes', () => {
+        mocks.serviceRegistry.getAllServices = vi.fn(() => [
+            {
+                name: 'mangalib',
+                config: {
+                    label: 'MangaLib',
+                    defaultImageServer: 'compression',
+                    imageServers: {
+                        compression: { domain: 'https://img3.cdnlibs.org', label: 'JPEG' },
+                        avif: { domain: 'https://img2.imglib.info', label: 'AVIF' }
+                    }
+                }
+            },
+            {
+                name: 'custom',
+                config: {
+                    imageServers: {
+                        first: { domain: 'https://first.test' },
+                        second: { domain: 'https://second.test', label: 'Second' }
+                    }
+                }
+            }
+        ]);
+
+        localStorage.setItem('mangalib_image_server', 'avif');
+        SettingsController._renderImageServers();
+
+        expect(document.getElementById('imageServersSection').style.display).toBe('');
+        const mlSelect = document.getElementById('settingsImageServer_mangalib');
+        expect(mlSelect.value).toBe('avif');
+        expect([...mlSelect.options].map(o => [o.value, o.text])).toEqual([['compression', 'JPEG'], ['avif', 'AVIF']]);
+
+        mlSelect.value = 'compression';
+        mlSelect.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('mangalib_image_server')).toBe('compression');
+
+        const customSelect = document.getElementById('settingsImageServer_custom');
+        expect(customSelect.value).toBe('first');
+        expect([...customSelect.options].map(o => [o.value, o.text])).toEqual([['first', 'first'], ['second', 'Second']]);
+    });
+
+    it('falls back to defaultImageServer when stored value is invalid', () => {
+        mocks.serviceRegistry.getAllServices = vi.fn(() => [
+            {
+                name: 'mangalib',
+                config: {
+                    defaultImageServer: 'avif',
+                    imageServers: {
+                        compression: { domain: 'https://img3.cdnlibs.org', label: 'JPEG' },
+                        avif: { domain: 'https://img2.imglib.info', label: 'AVIF' }
+                    }
+                }
+            }
+        ]);
+        localStorage.setItem('mangalib_image_server', 'unknown');
+        SettingsController._renderImageServers();
+        expect(document.getElementById('settingsImageServer_mangalib').value).toBe('avif');
     });
 });
 
@@ -458,6 +714,21 @@ describe('_bindEvents() saveMaxSizeBtn', () => {
         vi.advanceTimersByTime(1500);
         expect(btn.textContent).toBe(original);
         expect(btn.disabled).toBe(false);
+    });
+});
+
+describe('_bindEvents() skipCompression checkbox', () => {
+    it('no error when checkbox absent', () => {
+        document.getElementById('settingsSkipCompression').remove();
+        expect(() => SettingsController._bindEvents()).not.toThrow();
+    });
+
+    it('saves checked state to localStorage on change', () => {
+        SettingsController._bindEvents();
+        const checkbox = document.getElementById('settingsSkipCompression');
+        checkbox.checked = true;
+        checkbox.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_skip_compression')).toBe('true');
     });
 });
 

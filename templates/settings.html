@@ -45,6 +45,62 @@
 </div>
 
 <div class="settings-section">
+    <div class="settings-section-title">Изображения</div>
+    <div class="settings-row settings-server-row">
+        <label class="settings-label" for="settingsCoverQuality" title="Загружать отдельную обложку для каждого тома: стандартную (~375px) или оригинал (HD)">Обложки томов</label>
+        <select id="settingsCoverQuality" class="settings-select">
+            <option value="default">Стандартные (~375px)</option>
+            <option value="orig">Оригинал (HD)</option>
+        </select>
+    </div>
+    <div class="settings-row">
+        <label class="settings-label" for="settingsSkipCompression" title="Сохранять оригиналы страниц с сервера без повторного сжатия (отключает ресайз и нарезку длинных страниц)">Без пережатия картинок</label>
+        <input id="settingsSkipCompression" type="checkbox" class="settings-checkbox">
+    </div>
+    <div id="imageProcessingFields" class="settings-image-fields">
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageFormat">Формат сжатия</label>
+            <select id="settingsImageFormat" class="settings-select">
+                <option value="image/jpeg">JPEG</option>
+                <option value="image/webp">WebP (CBZ / ZIP)</option>
+                <option value="image/png+gray4">PNG 4-bit (E-Ink Ч/Б)</option>
+            </select>
+        </div>
+        <div id="imageQualityRow" class="settings-row">
+            <label class="settings-label" for="settingsImageQuality" title="Качество сжатия JPEG/WebP от 50 до 100 (по умолчанию 92)">Качество (%)</label>
+            <input id="settingsImageQuality" type="number" class="settings-number-input" min="50" max="100" step="1">
+        </div>
+        <div class="settings-row settings-resolution-row">
+            <label class="settings-label" for="settingsImageMaxWidth" title="Максимальные ширина и высота страницы в пикселях (пусто — без ограничения). Развороты вписываются с учётом ориентации">Макс. разрешение</label>
+            <div class="settings-resolution-inputs">
+                <input id="settingsImageMaxWidth" type="number" class="settings-number-input settings-dim-input" min="100" max="10000" step="1" placeholder="Ш" aria-label="Максимальная ширина (px)">
+                <span class="settings-dim-sep">×</span>
+                <input id="settingsImageMaxHeight" type="number" class="settings-number-input settings-dim-input" min="100" max="10000" step="1" placeholder="В" aria-label="Максимальная высота (px)">
+            </div>
+            <div class="settings-hint">Пусто — исходный размер. Развороты вписываются с учётом ориентации</div>
+        </div>
+        <div id="imageGrayscaleRow" class="settings-row">
+            <label class="settings-label" for="settingsImageGrayscale" title="Преобразовывать страницы в оттенки серого для чёрно-белых читалок">Ч/Б (оттенки серого)</label>
+            <input id="settingsImageGrayscale" type="checkbox" class="settings-checkbox">
+        </div>
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageClampLevels" title="Прижимать шум сканов у чёрного (≤10 → 0) и белого (≥245 → 255) для чистого фона и меньшего веса на E-Ink">Чистка уровней (E-Ink)</label>
+            <input id="settingsImageClampLevels" type="checkbox" class="settings-checkbox">
+        </div>
+        <div class="settings-row">
+            <label class="settings-label" for="settingsImageAutoCrop" title="Автоматически обрезать пустые белые поля по краям страниц манги до ресайза">Обрезать белые поля</label>
+            <input id="settingsImageAutoCrop" type="checkbox" class="settings-checkbox">
+        </div>
+        <button id="saveImageSettingsBtn" class="settings-btn-outline">Применить</button>
+    </div>
+</div>
+
+<div id="imageServersSection" class="settings-section" style="display:none">
+    <div class="settings-section-title">Серверы изображений</div>
+    <div id="imageServersList"></div>
+</div>
+
+<div class="settings-section">
     <div class="settings-section-title">Плагины</div>
     <div id="pluginList" class="plugin-list"></div>
     <div id="pluginEmpty" class="plugin-empty">Плагины не установлены</div>

@@ -949,6 +949,44 @@ describe('RanobeLibService', () => {
         delete mocks.ImageCompressor;
     });
 
+    it('_processImageBlock skips ImageCompressor when skipCompression is true and imageFit is absent', async () => {
+        const svc = new RanobeLibService();
+        global.browser = { runtime: { sendMessage: vi.fn() } };
+        mocks.fetchViaTab = vi.fn().mockResolvedValue({ ok: true, base64: 'raw', contentType: 'image/png' });
+        const compress = vi.fn().mockResolvedValue({ base64: 'compressed', contentType: 'image/jpeg' });
+        mocks.ImageCompressor = { compress };
+
+        const rawResult = await svc.processChapterContent(
+            [{ type: 'image', src: 'img.png' }],
+            {},
+            { chapterMeta: { id: 1, manga_id: 2 }, skipCompression: true }
+        );
+        expect(compress).not.toHaveBeenCalled();
+        expect(rawResult).toEqual([{ type: 'image', data: { base64: 'raw', contentType: 'image/png' } }]);
+
+        const fitResult = await svc.processChapterContent(
+            [{ type: 'image', src: 'img.png' }],
+            {},
+            {
+                chapterMeta: { id: 1, manga_id: 2 },
+                skipCompression: true,
+                imageFit: { maxWidth: 560, maxHeight: 740 },
+                grayscale: true,
+                clampLevels: true,
+                autoCrop: true
+            }
+        );
+        expect(compress).toHaveBeenCalledTimes(1);
+        expect(compress).toHaveBeenCalledWith('raw', 'image/png', expect.objectContaining({
+            maxWidth: 560, maxHeight: 740, grayscale: true, clampLevels: true, autoCrop: true
+        }));
+        expect(fitResult).toEqual([{ type: 'image', data: { base64: 'compressed', contentType: 'image/jpeg' } }]);
+
+        delete global.browser;
+        delete mocks.fetchViaTab;
+        delete mocks.ImageCompressor;
+    });
+
     describe('_nodeToHtml', () => {
         let svc;
         beforeEach(() => { svc = new RanobeLibService(); });
