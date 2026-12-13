@@ -78,4 +78,10 @@ describe('ExporterRegistry', () => {
         const formats = ExporterRegistry.getFormats();
         expect(formats).toEqual([{ value: 'x', label: 'X' }]);
     });
+
+    it('Preserves imagesOnly flag in getFormats metadata when set', () => {
+        ExporterRegistry._reset();
+        ExporterRegistry.register('cbz', class {}, { label: 'CBZ', imagesOnly: true });
+        expect(ExporterRegistry.getFormats()).toEqual([{ value: 'cbz', label: 'CBZ', imagesOnly: true }]);
+    });
 });

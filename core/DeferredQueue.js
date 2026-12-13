@@ -4,13 +4,58 @@
  * @module core/DeferredQueue
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
 
 import { chapterKey } from './ChapterList.js';
 import { createLogger } from './ConsoleLogger.js';
 
 const log = createLogger('DeferredQueue');
+
+/** Текст метки главы, которая догружается в фоне. */
+export const PENDING_CHAPTER_TEXT = '[Глава загружается в фоне]';
+
+/**
+ * Формирует текст метки изображения, которое догружается в фоне.
+ * @param {string|number} label - Подпись изображения (обычно номер страницы).
+ * @returns {string}
+ */
+export function pendingImageText(label) {
+    return `[Изображение ${label} загружается в фоне]`;
+}
+
+/**
+ * Формирует текст метки ошибки загрузки изображения.
+ * @param {string|number} label - Подпись изображения (обычно номер страницы).
+ * @returns {string}
+ */
+export function imageErrorText(label) {
+    return `[Ошибка загрузки изображения ${label}]`;
+}
+
+/**
+ * Формирует текст метки ошибки загрузки главы.
+ * @param {*} reason - Причина ошибки.
+ * @returns {string}
+ */
+export function chapterErrorText(reason) {
+    return `[Ошибка загрузки главы: ${reason}]`;
+}
+
+/**
+ * Проверяет, является ли текст служебной меткой ошибки или фоновой загрузки,
+ * подставляемой загрузчиком или сервисом вместо страницы/главы (а не текстом книги).
+ * @param {*} text - Проверяемый текст блока.
+ * @returns {boolean}
+ */
+export function isPlaceholderText(text) {
+    if (typeof text !== 'string') return false;
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    return trimmed === PENDING_CHAPTER_TEXT
+        || (trimmed.startsWith('[Изображение ') && trimmed.endsWith(' загружается в фоне]'))
+        || (trimmed.startsWith('[Ошибка загрузки') && trimmed.endsWith(']'));
+}
 
 /**
  * Параметры фоновой (отложенной) загрузки изображений и глав.
@@ -126,7 +171,7 @@ export async function loadImageOrDefer(label, load, isHeldBack) {
         'temporarily skipped, it keeps loading in background');
     return [{
         type: 'text',
-        text: `[Изображение ${label} загружается в фоне]`,
+        text: pendingImageText(label),
         pendingImage: { label, load, running, estimatedBytes: 0 }
     }];
 }
@@ -302,7 +347,7 @@ export class DeferredQueue {
                 blocks.forEach(b => { if (b.type === 'image') this._countImage(b); });
             },
             fail: () => {
-                block.text = `[Ошибка загрузки изображения ${label}]`;
+                block.text = imageErrorText(label);
                 delete block.pendingImage;
             }
         });
@@ -321,7 +366,7 @@ export class DeferredQueue {
     deferChapter(chapter, title, load, running) {
         const placeholder = {
             title,
-            content: [{ type: 'text', text: '[Глава загружается в фоне]' }],
+            content: [{ type: 'text', text: PENDING_CHAPTER_TEXT }],
             volume: chapter.volume,
             number: chapter.number,
             key: chapterKey(chapter),
@@ -344,7 +389,7 @@ export class DeferredQueue {
             },
             fail: reason => {
                 delete placeholder.pendingChapter;
-                placeholder.content = [{ type: 'text', text: `[Ошибка загрузки главы: ${reason}]` }];
+                placeholder.content = [{ type: 'text', text: chapterErrorText(reason) }];
             }
         });
         return placeholder;

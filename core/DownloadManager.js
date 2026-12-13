@@ -4,13 +4,13 @@
  * @module core/DownloadManager
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
 
 import { extensionApi } from './BrowserApi.js';
 import { chapterKey, filterByBranch, selectRange } from './ChapterList.js';
 import { createLogger } from './ConsoleLogger.js';
-import { DEFERRED_SETTINGS, estimateContentSize, waitWithDeadline } from './DeferredQueue.js';
+import { chapterErrorText, DEFERRED_SETTINGS, estimateContentSize, waitWithDeadline } from './DeferredQueue.js';
 import { createController, DownloadContext } from './DownloadContext.js';
 import { EventBus } from './EventBus.js';
 import { ImageCompressor } from './ImageCompressor.js';
@@ -611,7 +611,7 @@ export class DownloadManager {
     _errorChapter(chapter, error) {
         return {
             title: this._chapterTitle(chapter),
-            content: [{ type: 'text', text: `[Ошибка загрузки главы: ${error.message}]` }],
+            content: [{ type: 'text', text: chapterErrorText(error.message) }],
             volume: chapter.volume,
             number: chapter.number,
             key: chapterKey(chapter)

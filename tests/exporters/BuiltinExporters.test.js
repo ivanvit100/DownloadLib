@@ -12,6 +12,7 @@ describe('exporters/index', () => {
             { value: 'epub', label: 'EPUB' },
             { value: 'mobi', label: 'MOBI' },
             { value: 'pdf', label: 'PDF' },
+            { value: 'cbz', label: 'CBZ', imagesOnly: true },
             { value: 'simple', label: 'TXT/JPEG' }
         ]);
     });
@@ -24,7 +25,9 @@ describe('exporters/index', () => {
 
     it('Creates instances of the registered classes', async () => {
         const { ExporterRegistry } = await import('../../exporters/BuiltinExporters.js');
+        const { CBZExporter } = await import('../../exporters/CBZExporter.js');
         const { SimpleExporter } = await import('../../exporters/SimpleExporter.js');
+        expect(ExporterRegistry.create('cbz')).toBeInstanceOf(CBZExporter);
         expect(ExporterRegistry.create('simple')).toBeInstanceOf(SimpleExporter);
     });
 });

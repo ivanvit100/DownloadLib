@@ -3,8 +3,42 @@
  * Normalizes raw API manga object into a unified contract for exporters and UI
  * @module core/MangaPatcher
  * @author Dordovel, ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
+
+/**
+ * Соответствие числовых id типов тайтлов справочнику API cdnlibs.org
+ * (`GET https://api.cdnlibs.org/api/constants?fields[]=types`, site_ids: 1, 2, 4).
+ * Используется, если API или плагин передали только числовой id без текстовой метки.
+ */
+const CDNLIBS_TYPE_LABELS = {
+    1: 'Манга',
+    4: 'OEL-манга',
+    5: 'Манхва',
+    6: 'Маньхуа',
+    8: 'Руманга',
+    9: 'Комикс'
+};
+
+/**
+ * Извлекает нормализованную текстовую метку типа тайтла из объекта метаданных:
+ * строку `type`, поля `label`/`name`/`rus_name`/`slug` объекта `type`, либо
+ * справочную подпись по числовому id (`type.id`, `type`, `typeId`, `type_id`).
+ * @param {?object} manga - Сырые или нормализованные метаданные тайтла.
+ * @returns {string} Метка типа, либо пустая строка.
+ */
+export function resolveTypeLabel(manga) {
+    if (!manga || typeof manga !== 'object') return '';
+    const { type } = manga;
+    if (typeof type === 'string') return type.trim();
+    if (type !== null && typeof type === 'object') {
+        const label = type.label || type.name || type.rus_name || type.slug;
+        if (label) return String(label).trim();
+        return CDNLIBS_TYPE_LABELS[Number(type.id)] || '';
+    }
+    const rawId = type ?? manga.typeId ?? manga.type_id;
+    return rawId != null && rawId !== '' ? (CDNLIBS_TYPE_LABELS[Number(rawId)] || '') : '';
+}
 
 /**
  * Возвращает имя элемента списка из API: строку как есть, у объекта — первое
@@ -191,6 +225,20 @@ class ReleaseDateResolutionModule {
 }
 
 /**
+ * Приводит тип тайтла к единой текстовой метке `typeLabel`, не затирая
+ * исходное поле `type` (которое могут читать внешние плагины).
+ */
+class TypeResolutionModule {
+    /**
+     * @param {object} manga - Сырой (или частично нормализованный) объект тайтла.
+     * @returns {object} Копия manga с нормализованным строковым полем typeLabel.
+     */
+    static patch(manga) {
+        return { ...manga, typeLabel: resolveTypeLabel(manga) };
+    }
+}
+
+/**
  * Пропускает сырой объект тайтла из API через цепочку модулей нормализации,
  * приводя его к единому контракту, ожидаемому экспортёрами и UI.
  */
@@ -199,7 +247,7 @@ export class MangaPatcher {
      * Последовательно применяет все модули нормализации к объекту тайтла.
      * @param {object} pipeline - Сырой объект тайтла из API сервиса.
      * @returns {object} Нормализованный объект тайтла (name, authors, summary,
-     * cover, ageRating, rating, releaseDate, genres, tags, artists).
+     * cover, ageRating, rating, releaseDate, genres, tags, artists, typeLabel).
      */
     static patch(pipeline) {
         const pipes = [
@@ -210,7 +258,8 @@ export class MangaPatcher {
             AgeRatingResolutionModule,
             ReleaseDateResolutionModule,
             GenresResolutionModule,
-            ArtistsResolutionModule
+            ArtistsResolutionModule,
+            TypeResolutionModule
         ];
 
         let result = pipeline;

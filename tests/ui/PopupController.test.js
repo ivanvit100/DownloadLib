@@ -1470,4 +1470,37 @@ it('Sets formatSelector value from localStorage', async () => {
         controller.resetUI();
         expect(document.getElementById('splitPagesContainer').style.display).toBe('none');
     });
+
+    it('_syncFormatOptions hides imagesOnly formats on RanobeLib without overwriting saved format', () => {
+        mocks.ExporterRegistry.getFormats = vi.fn(() => [
+            { value: 'fb2', label: 'FB2' },
+            { value: 'epub', label: 'EPUB' },
+            { value: 'cbz', label: 'CBZ', imagesOnly: true }
+        ]);
+        const setItemSpy = vi.spyOn(global.localStorage, 'setItem');
+        const controller = new PopupController();
+        const select = document.getElementById('formatSelector');
+        select.innerHTML = '<option value="fb2">FB2</option><option value="cbz">CBZ</option>';
+        select.value = 'cbz';
+
+        controller._syncFormatOptions('ranobelib', { config: { textOnly: true } });
+        expect([...select.options].map(o => o.value)).toEqual(['fb2', 'epub']);
+        expect(select.value).toBe('fb2');
+        expect(setItemSpy).not.toHaveBeenCalledWith('manga_parser_selected_format', expect.anything());
+
+        mocks.serviceRegistry.getService = vi.fn(key => (
+            key === 'textplugin' ? { config: { textOnly: true } } : { config: {} }
+        ));
+        controller._syncFormatOptions('textplugin', null, 'cbz');
+        expect([...select.options].map(o => o.value)).toEqual(['fb2', 'epub']);
+        expect(select.value).toBe('fb2');
+
+        controller._syncFormatOptions('mangalib', { config: {} }, 'cbz');
+        expect([...select.options].map(o => o.value)).toEqual(['fb2', 'epub', 'cbz']);
+        expect(select.value).toBe('cbz');
+
+        select.remove();
+        expect(() => controller._syncFormatOptions('ranobelib', null)).not.toThrow();
+        setItemSpy.mockRestore();
+    });
 });
