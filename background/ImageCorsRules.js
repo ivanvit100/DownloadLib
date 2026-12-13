@@ -4,7 +4,7 @@
  * (Access-Control-Allow-Origin) to image CDN responses requested from service tabs
  * @module background/ImageCorsRules
  * @license MIT
- * @author ivanvit
+ * @author arabikCC
  * @version 1.1.2
  */
 

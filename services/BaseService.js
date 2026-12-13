@@ -4,7 +4,7 @@
  * @module services/BaseService
  * @license MIT
  * @author ivanvit
- * @version 1.1.1
+ * @version 1.1.2
  */
 
 import { AuthManager } from '../core/AuthManager.js';

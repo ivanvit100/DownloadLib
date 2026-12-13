@@ -140,10 +140,13 @@ describe('CdnLibsService.loadPage', () => {
         expect(ImageCompressor.process.mock.calls[3][2].splitAspect).toBeUndefined();
     });
 
-    it('Keeps the page as is on a server with compress:false', async () => {
+    it('Keeps the page as is on an active server with compress:false unless imageFit is set', async () => {
         const svc = service({ imageServers: { compression: { domain: 'https://o.test', compress: false } } });
         await expect(svc.loadPage('/a.png', { splitLongImages: true })).resolves.toEqual([{ base64: 'RAW', contentType: 'image/png' }]);
         expect(ImageCompressor.process).not.toHaveBeenCalled();
+
+        await svc.loadPage('/b.png', { imageFit: { maxWidth: 560, maxHeight: 740 } });
+        expect(ImageCompressor.process).toHaveBeenCalledTimes(1);
     });
 
     it('Skips ImageCompressor when skipCompression is enabled without imageFit', async () => {
@@ -156,7 +159,7 @@ describe('CdnLibsService.loadPage', () => {
         expect(ImageCompressor.process).toHaveBeenCalledTimes(1);
     });
 
-    it('Falls back to another configured image server when the active server fails', async () => {
+    it('Falls back to another configured image server and still compresses when fallback has compress:false', async () => {
         const servers = {
             compression: { domain: 'https://primary.test', compress: true },
             avif: { domain: 'https://fallback.test', compress: false },
@@ -175,9 +178,17 @@ describe('CdnLibsService.loadPage', () => {
             'https://primary.test/a.png',
             'https://fallback.test/a.png'
         ]);
-        expect(parts).toEqual([{ base64: 'AVIF_RAW', contentType: 'image/avif' }]);
-        expect(ImageCompressor.process).not.toHaveBeenCalled();
+        expect(ImageCompressor.process).toHaveBeenCalledWith('AVIF_RAW', 'image/avif', { format: 'image/jpeg', quality: 0.92 });
+        expect(parts).toEqual([{ base64: 'AVIF_RAW:image/jpeg', contentType: 'image/jpeg' }]);
         expect(cache.get('https://primary.test/a.png')).toEqual(parts);
+
+        ImageCompressor.process.mockClear();
+        fetchViaTab
+            .mockResolvedValueOnce({ ok: false, status: 404, noTab: false, error: 'HTTP 404' })
+            .mockResolvedValueOnce({ ok: true, status: 200, noTab: false, base64: 'AVIF_SKIP', contentType: 'image/avif' });
+        await expect(svc.loadPage('/b.png', { skipCompression: true }))
+            .resolves.toEqual([{ base64: 'AVIF_SKIP', contentType: 'image/avif' }]);
+        expect(ImageCompressor.process).not.toHaveBeenCalled();
     });
 
     it('Does not retry an absolute page URL against fallback image servers', async () => {

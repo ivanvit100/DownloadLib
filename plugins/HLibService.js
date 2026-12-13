@@ -4,7 +4,7 @@
  * @module plugins/ServicePlugin
  * @license MIT
  * @author ivanvit
- * @version 1.0.9
+ * @version 1.1.2
  *
  * Установка: открыть настройки DownloadLib → Плагины → Добавить плагин → выбрать этот файл
  *

@@ -4,7 +4,7 @@
  * @module services/CdnLibsService
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
 
 import { ImageCompressor, PAGE_ASPECT } from '../core/ImageCompressor.js';
@@ -123,8 +123,10 @@ export class CdnLibsService extends BaseService {
      * Загружает страницу и обрабатывает её: вписывает в габариты, перекодирует и,
      * если включено и в конфиге, и в настройке загрузки, режет длинное изображение
      * на части (не выше страницы A4 и maxImageHeight). При ошибке активного сервера
-     * пробует запасные серверы из imageServers. Сервер с compress:false или опция
-     * skipCompression (без imageFit) отдают страницу без пережатия.
+     * пробует запасные серверы из imageServers. Активный сервер с compress:false
+     * или опция skipCompression (без imageFit) отдают страницу без пережатия;
+     * при фолбэке на запасной сервер с compress:false пережатие сохраняется,
+     * если пользователь не включил skipCompression.
      * @param {*} ref - Ссылка на страницу.
      * @param {{compressionFormat?: string, compressionQuality?: number, imageFit?: ?object,
      * splitLongImages?: boolean, skipCompression?: boolean}} [options] - Параметры обработки.
@@ -153,19 +155,21 @@ export class CdnLibsService extends BaseService {
     }
 
     /**
-     * Обрабатывает загруженную страницу: пропускает ImageCompressor, если сервер
-     * помечен compress:false или включён skipCompression без imageFit; иначе
-     * сжимает, вписывает и при необходимости режет длинное изображение.
-     * @param {{response: object, server: object}} fetched - Ответ и сервер, с которого он получен.
+     * Обрабатывает загруженную страницу: пропускает ImageCompressor без imageFit,
+     * если включён skipCompression или сам выбранный (не запасной) сервер помечен
+     * compress:false; иначе сжимает, вписывает и при необходимости режет длинное
+     * изображение.
+     * @param {{response: object, server: object, isFallback?: boolean}} fetched -
+     * Ответ, сервер и признак фолбэка.
      * @param {object} [options] - Параметры обработки (см. loadPage).
      * @returns {Promise<{base64: string, contentType: string}[]>} Части страницы.
      */
-    _processFetchedPage({ response, server }, {
+    _processFetchedPage({ response, server, isFallback }, {
         compressionFormat = 'image/jpeg', compressionQuality = 0.92, imageFit = null,
         splitLongImages = false, skipCompression = false
     }) {
         const contentType = response.contentType || 'image/jpeg';
-        const bypassCompression = server.compress === false || (skipCompression && !imageFit);
+        const bypassCompression = !imageFit && (skipCompression || (!isFallback && server.compress === false));
         if (bypassCompression)
             return Promise.resolve([{ base64: response.base64, contentType }]);
 
@@ -183,14 +187,15 @@ export class CdnLibsService extends BaseService {
      * успешного ответа.
      * @param {string} path - Путь или абсолютный URL страницы.
      * @param {{domain: string, compress?: boolean}[]} candidates - Серверы в порядке приоритета.
-     * @returns {Promise<?{response: object, server: object}>} Успешный ответ и его сервер, либо null.
+     * @returns {Promise<?{response: object, server: object, isFallback: boolean}>}
+     * Успешный ответ, его сервер и признак фолбэка, либо null.
      */
     async _fetchFromCandidates(path, candidates) {
         for (let i = 0; i < candidates.length; i++) {
             const server = candidates[i];
             const url = this._buildPageUrl(path, server.domain);
             const response = await this.fetchImage(url);
-            if (response.ok) return { response, server };
+            if (response.ok) return { response, server, isFallback: i > 0 };
             createLogger(this.name).warn(`Failed to fetch ${url}:`, response.error);
             if (i + 1 < candidates.length)
                 createLogger(this.name).info(`Trying fallback image server: ${candidates[i + 1].domain}`);

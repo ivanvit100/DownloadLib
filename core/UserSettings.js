@@ -4,7 +4,7 @@
  * @module core/UserSettings
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
 
 import { SafeStorage } from './Storage.js';

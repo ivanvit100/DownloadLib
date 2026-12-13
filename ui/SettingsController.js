@@ -3,7 +3,7 @@
  * Controls the settings view
  * @module ui/SettingsController
  * @author ivanvit
- * @version 1.1.1
+ * @version 1.1.2
  */
 
 import { createLogger } from '../core/ConsoleLogger.js';
