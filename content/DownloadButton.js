@@ -13,6 +13,14 @@
     const DOWNLOAD_BTN_CLASS = 'dl-ext-download-btn';
     const READ_BTN_SELECTOR = '.page > .container > * > a.btn.is-filled.variant-primary';
     const TITLE_PATH_PATTERN = /^\/[^/]+\/(?:manga|book)\/[^/]+\/?$/;
+    /**
+     * Контент-скрипт выполняется как классический IIFE на странице сайта и не может
+     * импортировать ES-модули (ExporterRegistry, конфиги сервисов), а фон намеренно
+     * остаётся без экспортёров (см. tests/ModuleGraph.test.js). Поэтому текстовые
+     * страницы определяются URL-эвристикой `/book/`, а список форматов только для
+     * изображений держится в синхроне с флагом `imagesOnly` из ExporterRegistry
+     * (проверяется тестом в tests/content/DownloadButton.test.js).
+     */
     const BOOK_PATH_PATTERN = /^\/[^/]+\/book\//;
     const FORMAT_STORAGE_KEY = 'manga_parser_selected_format';
     const IMAGES_ONLY_FORMATS = new Set(['cbz']);

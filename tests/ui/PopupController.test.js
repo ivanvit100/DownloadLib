@@ -1488,6 +1488,13 @@ it('Sets formatSelector value from localStorage', async () => {
         expect(select.value).toBe('fb2');
         expect(setItemSpy).not.toHaveBeenCalledWith('manga_parser_selected_format', expect.anything());
 
+        mocks.serviceRegistry.getService = vi.fn(key => (
+            key === 'textplugin' ? { config: { textOnly: true } } : { config: {} }
+        ));
+        controller._syncFormatOptions('textplugin', null, 'cbz');
+        expect([...select.options].map(o => o.value)).toEqual(['fb2', 'epub']);
+        expect(select.value).toBe('fb2');
+
         controller._syncFormatOptions('mangalib', { config: {} }, 'cbz');
         expect([...select.options].map(o => o.value)).toEqual(['fb2', 'epub', 'cbz']);
         expect(select.value).toBe('cbz');

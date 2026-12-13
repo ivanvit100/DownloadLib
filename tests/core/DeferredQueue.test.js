@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-    DEFERRED_SETTINGS, DeferredQueue, estimateContentSize, loadImageOrDefer, waitWithDeadline
+    chapterErrorText, DEFERRED_SETTINGS, DeferredQueue, estimateContentSize, imageErrorText,
+    isPlaceholderText, loadImageOrDefer, PENDING_CHAPTER_TEXT, pendingImageText, waitWithDeadline
 } from '../../core/DeferredQueue.js';
 
 let saved, warnSpy, logSpy;
@@ -371,5 +372,26 @@ describe('DeferredQueue', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+});
+
+describe('Placeholder text helpers', () => {
+    it('Builds and recognizes every loader/service placeholder form', () => {
+        expect(isPlaceholderText(PENDING_CHAPTER_TEXT)).toBe(true);
+        expect(isPlaceholderText(pendingImageText(2))).toBe(true);
+        expect(isPlaceholderText(pendingImageText('cover'))).toBe(true);
+        expect(isPlaceholderText(imageErrorText(5))).toBe(true);
+        expect(isPlaceholderText(chapterErrorText('network timeout'))).toBe(true);
+        expect(isPlaceholderText('  [Ошибка загрузки страницы 1]  ')).toBe(true);
+    });
+
+    it('Rejects non-strings, empty strings, and real book text', () => {
+        expect(isPlaceholderText(null)).toBe(false);
+        expect(isPlaceholderText(42)).toBe(false);
+        expect(isPlaceholderText('')).toBe(false);
+        expect(isPlaceholderText('   ')).toBe(false);
+        expect(isPlaceholderText('Обычный абзац ранобэ')).toBe(false);
+        expect(isPlaceholderText('[Ошибка загрузки без закрывающей скобки')).toBe(false);
+        expect(isPlaceholderText('[Изображение 1] — примечание автора')).toBe(false);
     });
 });

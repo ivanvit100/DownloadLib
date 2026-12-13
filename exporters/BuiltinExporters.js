@@ -4,7 +4,7 @@
  * @module exporters/BuiltinExporters
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
 
 import { ExporterRegistry } from './ExporterRegistry.js';

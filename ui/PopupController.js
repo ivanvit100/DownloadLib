@@ -38,14 +38,15 @@ const log = createLogger('PopupController');
 const REPO_URL = 'https://github.com/ivanvit100/DownloadLib';
 
 /**
- * Проверяет, работает ли сервис только с текстовыми книгами (например, RanobeLib),
- * для которых форматы только с изображениями (такие как CBZ) недоступны.
+ * Проверяет по конфигу сервиса (`config.textOnly`), работает ли он только
+ * с текстовыми книгами (например, RanobeLib), для которых форматы только
+ * с изображениями (такие как CBZ) недоступны.
  * @param {?string} serviceKey - Ключ сервиса.
  * @param {?object} service - Экземпляр сервиса.
  * @returns {boolean}
  */
 function isTextOnlyService(serviceKey, service) {
-    return serviceKey === 'ranobelib' || !!service?.config?.textOnly;
+    return Boolean((service ?? serviceRegistry.getService(serviceKey))?.config?.textOnly);
 }
 
 /**

@@ -3,23 +3,19 @@
  * Module to export manga and comics as CBZ (Comic Book ZIP) with ComicInfo.xml metadata
  * @module exporters/CBZExporter
  * @license MIT
- * @author ivanvit
+ * @author arabikCC
  * @version 1.1.2
  */
 
 import { createLogger } from '../core/ConsoleLogger.js';
+import { isPlaceholderText } from '../core/DeferredQueue.js';
+import { resolveTypeLabel } from '../core/MangaPatcher.js';
 import { sanitizeFilename } from '../core/TextUtils.js';
 import { BaseExporter } from './BaseExporter.js';
 
 const log = createLogger('CBZExporter');
 
 const CBZ_MIME = 'application/vnd.comicbook+zip';
-
-/**
- * Текстовые метки ошибок и отложенной загрузки, которые сервис подставляет
- * вместо не загрузившихся страниц манги (не считаются текстом ранобэ).
- */
-const PLACEHOLDER_RE = /^\[(?:Ошибка загрузки|Изображение \d+ загружается|Глава загружается)/;
 
 /**
  * Экспортёр формата CBZ (Comic Book ZIP): упаковывает изображения страниц глав
@@ -143,9 +139,9 @@ export class CBZExporter extends BaseExporter {
             if (!Array.isArray(chapter?.content)) continue;
 
             for (const block of chapter.content) {
-                if (block?.type !== 'text' || !block.text) continue;
+                if (block?.type !== 'text' || block.pendingImage || !block.text) continue;
                 const trimmed = this.sanitizeText(block.text);
-                if (trimmed && !PLACEHOLDER_RE.test(trimmed))
+                if (trimmed && !isPlaceholderText(trimmed))
                     return true;
             }
         }
@@ -271,16 +267,6 @@ export class CBZExporter extends BaseExporter {
     }
 
     /**
-     * Извлекает текстовую метку типа тайтла в нижнем регистре из поля type.
-     * @param {object} manga - Метаданные тайтла.
-     * @returns {string} Метка типа в нижнем регистре, либо пустая строка.
-     */
-    _resolveTypeLabel(manga) {
-        if (typeof manga.type === 'string') return manga.type.toLowerCase();
-        return String(manga.type?.label || manga.type?.name || '').toLowerCase();
-    }
-
-    /**
      * Проверяет, указан ли веб-формат (вебтун) в массиве manga.format.
      * @param {*} format - Поле format метаданных тайтла.
      * @returns {boolean} true, если среди форматов найден веб-формат.
@@ -297,24 +283,23 @@ export class CBZExporter extends BaseExporter {
     }
 
     /**
-     * Определяет значение тега &lt;Manga&gt; схемы ComicInfo v2.0 (направление чтения):
+     * Определяет значение тега &lt;Manga&gt; схемы ComicInfo v2.0 (направление чтения)
+     * по нормализованной метке типа (`MangaPatcher.resolveTypeLabel`) и формату тайтла:
      * западные комиксы → 'No', манхва/маньхуа/OEL/руманга/вебтуны → 'Yes' (LTR),
      * японская манга (и значение по умолчанию) → 'YesAndRightToLeft' (RTL).
      * @param {object} manga - Метаданные тайтла.
      * @returns {'No'|'Yes'|'YesAndRightToLeft'} Значение тега Manga.
      */
     _resolveMangaDirection(manga) {
-        const typeLabel = this._resolveTypeLabel(manga);
-        const typeId = Number(manga.type?.id ?? manga.typeId ?? manga.type_id);
+        const typeLabel = String(manga.typeLabel || resolveTypeLabel(manga)).toLowerCase();
 
-        if (/комикс|comic|bd|graphic\s*novel/i.test(typeLabel) || typeId === 9)
+        if (/комикс|comic|bd|graphic\s*novel/i.test(typeLabel))
             return 'No';
 
-        if (/манхва|manhwa|маньхуа|manhua|oel|руманга|rumanga|вебтун|webtoon/i.test(typeLabel)
-            || [4, 5, 6, 8].includes(typeId))
+        if (/манхва|manhwa|маньхуа|manhua|oel|руманга|rumanga|вебтун|webtoon/i.test(typeLabel))
             return 'Yes';
 
-        if (/манга|manga|додзинси|doujinshi|ваншот|oneshot|сингл/i.test(typeLabel) || typeId === 1)
+        if (/манга|manga|додзинси|doujinshi|ваншот|oneshot|сингл/i.test(typeLabel))
             return 'YesAndRightToLeft';
 
         if (this._isWebFormat(manga.format))

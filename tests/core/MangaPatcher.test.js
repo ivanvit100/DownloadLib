@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-let MangaPatcher, resolveName;
+let MangaPatcher, resolveName, resolveTypeLabel;
 
 beforeEach(async () => {
     vi.resetModules();
-    ({ MangaPatcher, resolveName } = await import('../../core/MangaPatcher.js'));
+    ({ MangaPatcher, resolveName, resolveTypeLabel } = await import('../../core/MangaPatcher.js'));
 });
 
 describe('resolveName', () => {
@@ -418,6 +418,33 @@ describe('MangaPatcher', () => {
         it('Returns empty string for null or numeric artist (hits return "" fallback)', () => {
             const patch = MangaPatcher.patch({ authors: [], artists: [null, 42, 'ValidArtist'] });
             expect(patch.artists).toEqual(['ValidArtist']);
+        });
+    });
+
+    describe('TypeResolutionModule', () => {
+        it('Normalizes typeLabel from string, object labels, or cdnlibs type IDs without mutating raw type', () => {
+            expect(resolveTypeLabel(null)).toBe('');
+            expect(resolveTypeLabel('bad')).toBe('');
+            expect(resolveTypeLabel({ type: '  Манхва  ' })).toBe('Манхва');
+            expect(resolveTypeLabel({ type: { id: 1, label: 'Манга' } })).toBe('Манга');
+            expect(resolveTypeLabel({ type: { name: 'Comic' } })).toBe('Comic');
+            expect(resolveTypeLabel({ type: { rus_name: 'Маньхуа' } })).toBe('Маньхуа');
+            expect(resolveTypeLabel({ type: { slug: 'oel' } })).toBe('oel');
+            expect(resolveTypeLabel({ type: { id: 5 } })).toBe('Манхва');
+            expect(resolveTypeLabel({ type: { id: 999 } })).toBe('');
+            expect(resolveTypeLabel({ type: 9 })).toBe('Комикс');
+            expect(resolveTypeLabel({ typeId: 4 })).toBe('OEL-манга');
+            expect(resolveTypeLabel({ type_id: 6 })).toBe('Маньхуа');
+            expect(resolveTypeLabel({ type_id: 8 })).toBe('Руманга');
+            expect(resolveTypeLabel({ type_id: 1 })).toBe('Манга');
+            expect(resolveTypeLabel({ type_id: 999 })).toBe('');
+            expect(resolveTypeLabel({ type_id: '' })).toBe('');
+            expect(resolveTypeLabel({})).toBe('');
+
+            const raw = { authors: [], type: { id: 5 } };
+            const patch = MangaPatcher.patch(raw);
+            expect(patch.typeLabel).toBe('Манхва');
+            expect(patch.type).toEqual({ id: 5 });
         });
     });
 

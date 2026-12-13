@@ -4,11 +4,12 @@
  * @module services/CdnLibsService
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
 
 import { ImageCompressor, PAGE_ASPECT } from '../core/ImageCompressor.js';
 import { createLogger } from '../core/ConsoleLogger.js';
+import { imageErrorText } from '../core/DeferredQueue.js';
 import { NoServiceTabError } from '../core/TabNetwork.js';
 import { settingsStorage } from '../core/UserSettings.js';
 import { BaseService } from './BaseService.js';
@@ -217,7 +218,7 @@ export class CdnLibsService extends BaseService {
                     if (isFatal(e)) throw e;
                     createLogger(this.name).warn(`Failed to load page ${index + 1}:`, e);
                 }
-                slots[index] = blocks || [{ type: 'text', text: `[Ошибка загрузки изображения ${index + 1}]` }];
+                slots[index] = blocks || [{ type: 'text', text: imageErrorText(index + 1) }];
                 done += 1;
                 this._reportPages(done, pages.length, status);
             }

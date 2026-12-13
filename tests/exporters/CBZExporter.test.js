@@ -140,6 +140,8 @@ describe('CBZExporter', () => {
         });
 
         it('Returns "YesAndRightToLeft" for Japanese manga and by default', () => {
+            expect(exporter._resolveMangaDirection({ typeLabel: 'Комикс' })).toBe('No');
+            expect(exporter._resolveMangaDirection({ typeLabel: 'Манхва' })).toBe('Yes');
             expect(exporter._resolveMangaDirection({ type: { id: 1, label: 'Манга' } })).toBe('YesAndRightToLeft');
             expect(exporter._resolveMangaDirection({ type: { id: 1, label: 'Манга' }, format: [{ name: 'Веб' }] }))
                 .toBe('YesAndRightToLeft');
@@ -177,7 +179,9 @@ describe('CBZExporter', () => {
                 {
                     content: [
                         { type: 'text', text: '[Ошибка загрузки изображения 1]' },
+                        { type: 'text', text: '[Ошибка загрузки главы: network error]' },
                         { type: 'text', text: '[Изображение 2 загружается в фоне]' },
+                        { type: 'text', text: 'Custom pending', pendingImage: { label: 'custom' } },
                         { type: 'text', text: '[Глава загружается в фоне]' },
                         { type: 'text', text: '   ' },
                         { type: 'text' },
