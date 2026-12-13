@@ -4,7 +4,7 @@
  * @module core/ImageCompressor
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
 
 import { base64ToBytes, blobToBase64 } from './Base64Codec.js';

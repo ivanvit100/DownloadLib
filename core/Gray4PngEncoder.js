@@ -4,8 +4,8 @@
  * optimized for 16-shade E-Ink readers. Uses built-in CompressionStream('deflate').
  * @module core/Gray4PngEncoder
  * @license MIT
- * @author ivanvit
- * @version 1.1.0
+ * @author arabikCC
+ * @version 1.1.2
  */
 
 /** Нижний порог чистки уровней (ClampBW): яркость <= 10 прижимается к чёрному (0). */
