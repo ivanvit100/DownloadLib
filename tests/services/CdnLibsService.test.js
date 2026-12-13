@@ -122,9 +122,13 @@ describe('CdnLibsService.loadPage', () => {
         expect(parts).toEqual([{ base64: 'RAW:image/webp', contentType: 'image/webp' }]);
     });
 
-    it('Passes the image fit of the download', async () => {
-        await service().loadPage('/a.png', { imageFit: { maxWidth: 560, maxHeight: 740 } });
-        expect(ImageCompressor.process.mock.calls[0][2]).toMatchObject({ maxWidth: 560, maxHeight: 740 });
+    it('Passes the image fit, grayscale, clampLevels and autoCrop options of the download', async () => {
+        await service().loadPage('/a.png', {
+            imageFit: { maxWidth: 560, maxHeight: 740 }, grayscale: true, clampLevels: true, autoCrop: true
+        });
+        expect(ImageCompressor.process.mock.calls[0][2]).toMatchObject({
+            maxWidth: 560, maxHeight: 740, grayscale: true, clampLevels: true, autoCrop: true
+        });
     });
 
     it('Splits long pages only when both the config and the download allow it', async () => {
@@ -359,6 +363,28 @@ describe('CdnLibsService.processChapterContent', () => {
         });
         expect(ImageCompressor.process).not.toHaveBeenCalled();
         expect(blocks).toMatchObject([{ type: 'image', data: { base64: 'RAW', contentType: 'image/png' } }]);
+    });
+
+    it('Forwards grayscale, clampLevels, autoCrop and format from processChapterContent to ImageCompressor', async () => {
+        await service().processChapterContent([], null, {
+            chapterMeta: { pages: pages(1) },
+            compressionFormat: 'image/png+gray4',
+            compressionQuality: 0.85,
+            imageFit: { maxWidth: 1264, maxHeight: 1680, matchOrientation: true },
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        });
+        expect(ImageCompressor.process).toHaveBeenCalledWith('RAW', 'image/png', expect.objectContaining({
+            format: 'image/png+gray4',
+            quality: 0.85,
+            maxWidth: 1264,
+            maxHeight: 1680,
+            matchOrientation: true,
+            grayscale: true,
+            clampLevels: true,
+            autoCrop: true
+        }));
     });
 
     it('Still updates a status element passed by old callers', async () => {
