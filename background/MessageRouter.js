@@ -13,6 +13,7 @@ import { createLogger } from '../core/ConsoleLogger.js';
 import { MSG, PORT_KEEP_ALIVE } from '../core/MessageTypes.js';
 import { extractSlug, isServiceHost, serviceConfigs, serviceKeyForUrl } from '../services/ServiceHosts.js';
 import * as downloadQueue from './DownloadQueueService.js';
+import { installImageCorsRules } from './ImageCorsRules.js';
 import { getPluginHosts, syncPluginHosts } from './PluginHosts.js';
 import * as rateLimitService from './RateLimitService.js';
 import * as tokenStore from './TokenStore.js';
@@ -402,6 +403,8 @@ async function _syncContentScripts() {
     } catch (e) {
         log.warn('Failed to read custom plugins:', e.message);
     }
+
+    await installImageCorsRules(plugins || []);
 
     if (!extensionApi?.scripting?.registerContentScripts) return;
 

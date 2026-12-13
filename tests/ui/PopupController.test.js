@@ -256,7 +256,18 @@ describe('PopupController', () => {
         controller.currentServiceKey = 'ranobelib';
         await controller.startDownload();
         expect(controller.downloadManager.startDownload).toHaveBeenCalledWith(
-            expect.objectContaining({ maxSizeMB: 150 })
+            expect.objectContaining({ maxSizeMB: 150, skipCompression: false })
+        );
+    });
+
+    it('startDownload forwards skipCompression when enabled in localStorage', async () => {
+        const controller = new PopupController();
+        global.localStorage.getItem = vi.fn((key) => key === 'manga_parser_skip_compression' ? 'true' : null);
+        controller.currentSlug = 'slug';
+        controller.currentServiceKey = 'mangalib';
+        await controller.startDownload();
+        expect(controller.downloadManager.startDownload).toHaveBeenCalledWith(
+            expect.objectContaining({ skipCompression: true })
         );
     });
 
