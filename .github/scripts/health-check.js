@@ -5,7 +5,7 @@
  * @module .github/scripts/health-check
  * @license MIT
  * @author ivanvit
- * @version 1.1.1
+ * @version 1.1.2
  */
 
 import { browsers, titles } from './health-check.config.js';
@@ -26,6 +26,9 @@ const TELEGRAM_LIMIT = 4096;
 
 /** Пауза перед повторной проверкой тайтла, на котором были ошибки. */
 const RETRY_DELAY_MS = 30000;
+
+/** Причина блокировки preflight, которой сервис отвечает воркеру из заблокированного региона. */
+const GEO_BLOCK_REASON = 'preflight: в ответе нет Access-Control-Allow-Origin';
 
 /**
  * Результат шага проверки.
@@ -95,6 +98,21 @@ function describeRequests(records) {
     }
     return [...counts].slice(0, MAX_REQUESTS_PER_STEP)
         .map(([text, count]) => (count > 1 ? `${text} (повторов: ${count})` : text));
+}
+
+/**
+ * Проверяет, что шаг провален только из-за гео-ограничения: preflight-запросы
+ * получили отказ без Access-Control-Allow-Origin, которым сервис отвечает воркеру
+ * из заблокированного региона, а ответов с HTTP-статусом об ошибке нет. Общая
+ * «сетевая ошибка» здесь — обёртка над тем же preflight-отказом и не мешает.
+ * Такие шаги не считаются ошибкой работы расширения.
+ * @param {StepResult} result - Результат шага.
+ * @returns {boolean}
+ */
+function isGeoBlocked(result) {
+    return result.errors.length > 0
+        && result.errors.some(error => error.includes(GEO_BLOCK_REASON))
+        && result.errors.every(error => !/ HTTP \d{3}/.test(error));
 }
 
 /**
@@ -191,7 +209,9 @@ async function checkTitle(ext, profile, title) {
  * Проверяет тайтл и, если были ошибки, через паузу проверяет его ещё раз: в отчёт
  * попадает второй результат. Так разовый сетевой сбой не делает запуск красным
  * (а красный запуск показывает предупреждение в попапе у всех пользователей),
- * а отказ CORS или ошибка сервера повторяются и попадают в отчёт.
+ * а отказ CORS или ошибка сервера повторяются и попадают в отчёт. Гео-блок
+ * (отказ preflight в заблокированном регионе) не повторяется: он не зависит от
+ * сети и всё равно будет обработан как некритичный в main().
  * @param {object} ext - Модули расширения (см. loadExtension).
  * @param {import('./lib/browser-fetch.js').BrowserProfile} profile - Профиль браузера.
  * @param {import('./health-check.config.js').TitleCheck} title - Тайтл.
@@ -200,7 +220,7 @@ async function checkTitle(ext, profile, title) {
 async function checkTitleWithRetry(ext, profile, title) {
     const first = await checkTitle(ext, profile, title);
     const failed = first.filter(result => result.errors.length > 0);
-    if (!failed.length) return first;
+    if (!failed.length || failed.every(isGeoBlocked)) return first;
     console.log(`  ошибки, повтор через ${RETRY_DELAY_MS / 1000} с:`);
     for (const result of failed) console.log(`    ${result.id}: ${result.errors.join('; ')}`);
     await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS));
@@ -301,6 +321,13 @@ async function main() {
         for (const title of titles) {
             console.log(`Проверка: ${profile.name}, ${title.service}...`);
             results.push(...await checkTitleWithRetry(ext, profile, title));
+        }
+    }
+
+    for (const r of results) {
+        if (isGeoBlocked(r)) {
+            r.skipped = 'гео-ограничение: сервис не отвечает воркеру из этого региона';
+            r.errors = [];
         }
     }
 
