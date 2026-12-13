@@ -516,6 +516,40 @@ describe('BaseService API methods', () => {
         const chapters = await new PluginService(config).fetchChapters('s');
         expect(chapters.map(ch => `${ch.volume}/${ch.number}`)).toEqual(['1/9', '1/10', '2/1']);
     });
+
+    it('fetchCovers requests /covers when baseUrl is set and returns empty data without baseUrl', async () => {
+        const { svc } = service();
+        mocks.requestViaTab.mockResolvedValue(reply(200, { text: '{"data":[{"info":"1","cover":{"default":"u1"}}]}' }));
+        await expect(svc.fetchCovers('slug')).resolves.toEqual({ data: [{ info: '1', cover: { default: 'u1' } }] });
+        expect(mocks.requestViaTab.mock.calls[0][0]).toBe('https://test.com/api/manga/slug/covers');
+
+        const { svc: noBase } = service({ name: 'NoBase' });
+        await expect(noBase.fetchCovers('slug')).resolves.toEqual({ data: [] });
+        expect(mocks.requestViaTab).toHaveBeenCalledTimes(1);
+    });
+
+    it('getCovers unwraps array responses, tolerates non-arrays/HTTP/noTab errors, and rethrows abort errors', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { svc } = service();
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(200, { text: '{"data":[{"info":"1"}]}' }));
+        await expect(svc.getCovers('slug')).resolves.toEqual([{ info: '1' }]);
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(200, { text: '{"data":null}' }));
+        await expect(svc.getCovers('slug')).resolves.toEqual([]);
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(404));
+        await expect(svc.getCovers('slug')).resolves.toEqual([]);
+        expect(warn).toHaveBeenCalledWith(
+            '[TestService] Failed to fetch volume covers, using default cover:', expect.any(Error));
+
+        mocks.requestViaTab.mockResolvedValueOnce(reply(0, { ok: false, noTab: true }));
+        await expect(svc.getCovers('slug')).resolves.toEqual([]);
+
+        const aborted = Object.assign(new Error('Download aborted'), { aborted: true });
+        vi.spyOn(svc, 'fetchCovers').mockRejectedValueOnce(aborted);
+        await expect(svc.getCovers('slug')).rejects.toBe(aborted);
+    });
 });
 
 describe('BaseService.fetchChapterBlocks', () => {

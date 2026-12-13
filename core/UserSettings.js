@@ -54,6 +54,15 @@ export const IMAGE_CLAMP_LEVELS_KEY = 'manga_parser_image_clamp_levels';
 /** Автообрезка пустых белых полей по краям страниц манги до ресайза. */
 export const IMAGE_AUTO_CROP_KEY = 'manga_parser_image_auto_crop';
 
+/** Размер загружаемых обложек томов: COVER_QUALITY_DEFAULT или COVER_QUALITY_ORIG. */
+export const COVER_QUALITY_KEY = 'manga_parser_cover_quality';
+
+/** Стандартная обложка (~375px), минимальный трафик. */
+export const COVER_QUALITY_DEFAULT = 'default';
+
+/** Оригинальная обложка (HD), сжимается под выбранное разрешение, если не отключено пережатие. */
+export const COVER_QUALITY_ORIG = 'orig';
+
 /** Сжатие изображений в JPEG (по умолчанию, совместимо со всеми форматами книг). */
 export const IMAGE_FORMAT_JPEG = 'image/jpeg';
 
@@ -156,6 +165,16 @@ export function normalizeImageDimension(value) {
     const parsed = parseInt(value, 10);
     if (Number.isNaN(parsed) || parsed <= 0) return 0;
     return Math.min(MAX_IMAGE_DIMENSION, Math.max(MIN_IMAGE_DIMENSION, parsed));
+}
+
+/**
+ * Читает настройку качества загружаемых обложек томов.
+ * @returns {'default'|'orig'} COVER_QUALITY_ORIG, если выбран оригинал, иначе COVER_QUALITY_DEFAULT.
+ */
+export function readCoverQuality() {
+    return settingsStorage.get(COVER_QUALITY_KEY) === COVER_QUALITY_ORIG
+        ? COVER_QUALITY_ORIG
+        : COVER_QUALITY_DEFAULT;
 }
 
 /**

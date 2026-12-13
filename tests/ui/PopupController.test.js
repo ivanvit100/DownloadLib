@@ -260,10 +260,11 @@ describe('PopupController', () => {
         );
     });
 
-    it('startDownload forwards skipCompression and imageSettings from localStorage', async () => {
+    it('startDownload forwards skipCompression, coverQuality and imageSettings from localStorage', async () => {
         const controller = new PopupController();
         const stored = {
             manga_parser_skip_compression: 'true',
+            manga_parser_cover_quality: 'orig',
             manga_parser_image_format: 'image/webp',
             manga_parser_image_quality: '85',
             manga_parser_image_max_width: '1264',
@@ -279,6 +280,7 @@ describe('PopupController', () => {
         expect(controller.downloadManager.startDownload).toHaveBeenCalledWith(
             expect.objectContaining({
                 skipCompression: true,
+                coverQuality: 'orig',
                 imageSettings: {
                     format: 'image/webp',
                     quality: 85,

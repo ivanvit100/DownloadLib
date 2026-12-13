@@ -46,6 +46,13 @@
 
 <div class="settings-section">
     <div class="settings-section-title">Изображения</div>
+    <div class="settings-row settings-server-row">
+        <label class="settings-label" for="settingsCoverQuality" title="Загружать отдельную обложку для каждого тома: стандартную (~375px) или оригинал (HD)">Обложки томов</label>
+        <select id="settingsCoverQuality" class="settings-select">
+            <option value="default">Стандартные (~375px)</option>
+            <option value="orig">Оригинал (HD)</option>
+        </select>
+    </div>
     <div class="settings-row">
         <label class="settings-label" for="settingsSkipCompression" title="Сохранять оригиналы страниц с сервера без повторного сжатия (отключает ресайз и нарезку длинных страниц)">Без пережатия картинок</label>
         <input id="settingsSkipCompression" type="checkbox" class="settings-checkbox">
