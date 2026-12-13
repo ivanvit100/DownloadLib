@@ -224,6 +224,12 @@
         </a>
       </td>
       <td align="center">
+        <a href="https://github.com/arabikCC">
+          <img src="https://github.com/arabikCC.png" width="48" style="border-radius:50%"/>
+          <br/><sub><b>arabikCC</b></sub>
+        </a>
+      </td>
+      <td align="center">
         <a href="https://github.com/weltora">
           <img src="https://github.com/weltora.png" width="48" style="border-radius:50%"/>
           <br/><sub><b>weltora</b></sub>
