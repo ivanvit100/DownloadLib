@@ -1,0 +1,29 @@
+<div id="cbzUpdateHeader" class="cbz-header">
+    <button id="cbzBackBtn" class="history-nav-btn">&#8592; Назад</button>
+    <span id="cbzUpdateTitle" class="cbz-title">Обновление CBZ</span>
+</div>
+
+<div class="settings-section">
+    <div id="cbzSeriesName" class="settings-section-title"></div>
+    <div id="cbzTranslatorInfo" class="cbz-hint"></div>
+    <button id="cbzSavedFolderBtn" class="settings-btn-outline" style="display:none"></button>
+    <button id="cbzPickFolderBtn" class="settings-btn-outline">Синхронизировать папку серии</button>
+    <button id="cbzPickFileBtn" class="settings-btn-outline">Дополнить один .cbz файл</button>
+    <input id="cbzFileInput" type="file" accept=".cbz" style="display:none">
+    <div id="cbzFolderHint" class="cbz-hint"></div>
+</div>
+
+<div id="cbzPlanPanel" class="settings-section" style="display:none">
+    <div class="settings-section-title">План обновления</div>
+    <div id="cbzWarning" class="cbz-warning" style="display:none"></div>
+    <div id="cbzPlanList" class="cbz-plan-list"></div>
+    <div id="cbzOverwriteRow" class="settings-row">
+        <label class="settings-label" for="cbzOverwriteCheckbox">Перезаписать файлы на месте</label>
+        <input id="cbzOverwriteCheckbox" type="checkbox" class="settings-checkbox" checked>
+    </div>
+    <button id="cbzApplyBtn">Скачать и обновить</button>
+</div>
+
+<div id="cbzStatus" class="cbz-status"></div>
+<progress id="cbzProgress" value="0" max="100" style="display:none"></progress>
+<button id="cbzStopBtn" class="settings-btn-outline" style="display:none">Остановить</button>

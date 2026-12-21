@@ -965,3 +965,58 @@ input[type="number"] {
     font-size: 11px;
     margin-top: 3px;
 }
+.cbz-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+.cbz-title {
+    color: #ddd;
+    font-size: 16px;
+    font-weight: bold;
+    flex: 1;
+    text-align: center;
+    padding-right: 80px;
+}
+.cbz-hint {
+    color: #888;
+    font-size: 12px;
+    line-height: 1.35;
+    margin-top: 6px;
+}
+.cbz-warning {
+    color: #ffb74d;
+    font-size: 12px;
+    line-height: 1.35;
+    margin-bottom: 8px;
+}
+.cbz-plan-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.cbz-plan-item {
+    background: #252527;
+    border: 1px solid #3d3d3f;
+    border-left: 3px solid var(--primary-color);
+    border-radius: 4px;
+    padding: 8px 10px;
+    color: #ddd;
+    font-size: 12px;
+}
+.cbz-plan-item--new {
+    border-left-color: #66bb6a;
+}
+.cbz-status {
+    color: #ddd;
+    font-size: 13px;
+    margin: 8px 0;
+    min-height: 18px;
+}
+#resumeDownloadBtn,
+#cbzUpdateBtn {
+    margin-top: 6px;
+    margin-bottom: 6px;
+}

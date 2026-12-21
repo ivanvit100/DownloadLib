@@ -1911,4 +1911,63 @@ describe('DownloadManager', () => {
             }
         });
     });
+
+    describe('downloadChaptersData', () => {
+        it('downloads selected chapters and resolves per-volume covers with fallback', async () => {
+            const dm = new DownloadManager();
+            mocks.fetchViaTab = vi.fn(async url => (
+                url.includes('v15')
+                    ? { ok: false, status: 404, error: 'HTTP 404' }
+                    : { ok: true, base64: 'COVER_DATA', contentType: 'image/jpeg' }
+            ));
+            const service = asService({
+                ...serviceMock,
+                fetchCovers: vi.fn(async () => ({
+                    data: [
+                        { info: '14', cover: { default: 'https://img/v14.jpg' } },
+                        { info: '15', cover: { default: 'https://img/v15.jpg' } }
+                    ]
+                })),
+                fetchMangaMetadata: vi.fn(async () => ({ data: { name: 'Series', cover: 'https://img/main.jpg' } })),
+                fetchChapter: vi.fn(async (_slug, num) => ({ data: { content: [{ type: 'text', text: `ch-${num}` }] } }))
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            const res = await dm.downloadChaptersData({
+                slug: 'slug',
+                serviceKey: 'mangalib',
+                format: 'cbz',
+                chapters: [createChapter('14', '189'), createChapter('15', '191'), createChapter('16', '195')]
+            });
+            expect(res.stopped).toBe(false);
+            expect(res.chapters).toHaveLength(3);
+            expect(res.getCover('14')).toBe('data:image/jpeg;base64,COVER_DATA');
+            expect(res.getCover('15')).toBe('data:image/jpeg;base64,COVER_DATA');
+            expect(res.getCover('16')).toBe('data:image/jpeg;base64,COVER_DATA');
+        });
+
+        it('stops early when controller is stopped mid-download', async () => {
+            const dm = new DownloadManager();
+            const controller = dm.createController();
+            const service = asService({
+                ...serviceMock,
+                getCovers: undefined,
+                fetchMangaMetadata: vi.fn(async () => ({ data: { rus_name: 'Series' } })),
+                fetchChapter: vi.fn(async (_slug, num) => {
+                    controller.stop();
+                    return { data: { content: [{ type: 'text', text: `ch-${num}` }] } };
+                })
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            const res = await dm.downloadChaptersData({
+                slug: 'slug',
+                serviceKey: 'mangalib',
+                chapters: [createChapter('14', '189'), createChapter('14', '190')],
+                controller
+            });
+            expect(res.stopped).toBe(true);
+            expect(res.chapters).toHaveLength(1);
+        });
+    });
 });

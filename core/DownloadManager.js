@@ -530,6 +530,82 @@ export class DownloadManager {
     }
 
     /**
+     * Загружает указанный список глав с использованием полного пайплайна обработки
+     * изображений, лимитера запросов, отложенных загрузок и контроллера паузы/стопа,
+     * но возвращает данные глав (и обложек томов) вместо сохранения на диск —
+     * используется обновлением и синхронизацией локальных CBZ-архивов.
+     * @param {{slug?: string, serviceKey?: string, chapters: object[], format?: string,
+     * splitPages?: boolean, skipCompression?: boolean, imageSettings?: ?object,
+     * coverQuality?: string, authToken?: ?string, controller?: object}} options
+     * Параметры загрузки глав.
+     * @returns {Promise<{manga: object, chapters: object[], stopped: boolean,
+     * getCover: function(*): Promise<string>}>}
+     */
+    async downloadChaptersData(options) {
+        const { chapters, format = 'cbz', authToken = null, serviceKey, url } = options;
+        const service = this._resolveService(serviceKey, url, authToken);
+        const downloadState = this._createDownloadState({ ...options, format }, service);
+        const { id: downloadId, ctx } = downloadState;
+
+        this.activeDownloads.set(downloadId, downloadState);
+        this.eventBus.emit('download:started', downloadState);
+
+        const keepAlive = this._startKeepAlive();
+        service.attach(ctx);
+        ctx.activate();
+
+        try {
+            this.updateStatus(downloadId, 'Загрузка метаданных...', 5);
+            const metadata = await service.getManga(downloadState.slug);
+            const patched = MangaPatcher.patch(metadata);
+            downloadState.manga = patched;
+            downloadState.mangaId = patched.id || null;
+
+            const covers = service.getCovers ? await service.getCovers(downloadState.slug) : [];
+            downloadState.volumeCovers = buildVolumeCoverMap(covers, downloadState.coverQuality);
+            const coverOpts = this._coverCompressOptions(downloadState);
+            const resolvedCovers = new Map();
+            const fallbackCover = patched.cover
+                ? await this._fetchCoverBase64(service, patched.cover, coverOpts)
+                : '';
+            const volumesNeeded = new Set(chapters.map(ch => normalizeVolumeKey(this._chapterVolume(ch))));
+            for (const key of volumesNeeded) {
+                const volumeUrl = downloadState.volumeCovers.get(key);
+                if (!volumeUrl) continue;
+                const value = await this._fetchCoverBase64(service, volumeUrl, coverOpts);
+                if (value) resolvedCovers.set(key, value);
+            }
+            const getCover = volume => resolvedCovers.get(normalizeVolumeKey(volume)) || fallbackCover;
+
+            const results = [];
+            for (let i = 0; i < chapters.length; i++) {
+                const chapter = chapters[i];
+                const progress = Math.floor((i / chapters.length) * 80) + 10;
+                await downloadState.controller.waitIfPaused();
+                if (downloadState.controller.shouldStop()) break;
+
+                this.updateStatus(downloadId, this._withPendingInfo(downloadState,
+                    `Глава ${i + 1}/${chapters.length}: ${chapter.name || chapter.number}`), progress);
+                const result = await this._downloadChapterOrDefer(service, downloadState, chapter);
+                if (ctx.interrupted) break;
+                this._trackDeferred(downloadState, result);
+                results.push(result);
+            }
+
+            const stopped = !!(downloadState.controller.shouldStop() || ctx.interrupted);
+            if (stopped) downloadState.deferred?.cancelAll('download stopped');
+            await this._waitForDeferred(downloadState, null, { report: true, progress: 92 });
+
+            return { manga: patched, chapters: results, stopped, getCover };
+        } finally {
+            ctx.dispose();
+            if (service.ctx === ctx) service.attach(null);
+            this._stopKeepAlive(keepAlive);
+            setTimeout(() => this.activeDownloads.delete(downloadId), 5000);
+        }
+    }
+
+    /**
      * Вычисляет параметры обработки обложки с учётом настроек «Изображения»
      * (формат, качество, габариты, Ч/Б, чистка уровней) и флага «Без пережатия картинок».
      * Автообрезка полей к обложкам не применяется, чтобы сохранять их композицию.
