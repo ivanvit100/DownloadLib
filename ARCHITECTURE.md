@@ -509,7 +509,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 **Загрузка глав без записи файлов.** `downloadChaptersData(options)` загружает выбранные главы и нужные обложки томов в память (без экспорта и сохранения) — используется обновлением существующих CBZ-архивов (`ui/CbzUpdateController.js`).
 
-**Сохранение файла.** `saveFile(blob, filename)` сохраняет через `downloads.download({url: blob-URL, filename, conflictAction: 'uniquify'})`. Имя очищает `safeFilename`: недопустимые символы — через `TextUtils.sanitizeFilename`, пробелы и точки по краям убираются, расширение сохраняется, пустое имя заменяется на `download`. Blob-URL освобождается по `downloads.onChanged` (`complete` или `interrupted`), а если событие не пришло — через 10 минут. Без downloads API сохранение завершается понятной ошибкой.
+**Сохранение файла.** `saveFile(blob, filename, options)` при наличии `targetDirHandle` пишет файл напрямую в выбранную папку библиотеки через `writeBlobToHandle`, иначе сохраняет через `downloads.download({url: blob-URL, filename, conflictAction})`, где `filename` при заданной подпапке строится через `buildRelativeDownloadPath` (с необязательной подпапкой серии), а `conflictAction` равен `'overwrite'` при `overwriteExisting: true` и `'uniquify'` по умолчанию. Когда папка библиотеки, подпапка и `overwriteExisting` не заданы, `enqueue` вызывает `saveFile(blob, filename)` с двумя аргументами (совместимость с контрактами плагинов). `_resolveTargetFolder` определяет папку серии внутри корня библиотеки, `_buildVolumeSuffix` учитывает `padVolumeNumbers` (`Том_01`). Имя очищает `safeFilename`: недопустимые символы — через `TextUtils.sanitizeFilename`, пробелы и точки по краям убираются, расширение сохраняется, пустое имя заменяется на `download`. Blob-URL освобождается по `downloads.onChanged` (`complete` или `interrupted`), а если событие не пришло — через 10 минут. Без downloads API сохранение завершается понятной ошибкой.
 
 **Память.** Готовые главы хранятся только в пакете текущего файла. После `export()` и сохранения файла `content` глав пакета обнуляется, а сам пакет очищается, поэтому изображения сохранённых томов не держатся в памяти до конца загрузки. Экспортёр получает данные прежней формы; обнуление происходит только после того, как его промис разрешился.
 
@@ -564,6 +564,14 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 Нормализует сырой объект метаданных тайтла из API в единый контракт, который могут использовать все экспортёры и UI без знания о специфике конкретного сервиса.
 
 Реализован как пайплайн независимых статических классов-модулей. `MangaPatcher.patch(obj)` последовательно применяет каждый. Имена авторов, художников, жанров и тегов извлекаются одной функцией `resolveName(item)`: строка как есть, у объекта — первое непустое из `name`/`rus_name`/`title`.
+
+#### `core/LibraryFolder.js`
+
+Общая работа с папкой библиотеки и путями сохранения (используется `DownloadManager`, `SettingsController`, `PopupController` и `CbzUpdateController`):
+- хранение `FileSystemDirectoryHandle` в IndexedDB (`downloadlib_cbz_handles`, `saveFolderHandle`, `loadFolderHandle`, `clearFolderHandle`, `saveLibraryRoot`, `loadLibraryRoot`, `clearLibraryRoot`, ключ корня `LIBRARY_ROOT_KEY = '__library_root__'`);
+- проверка и запрос прав доступа (`hasFolderPermission`, `ensureFolderPermission`);
+- `safeFolderName(name)`, `resolveSeriesFolder(rootHandle, seriesName, { create, createSeriesFolder })`, атомарная запись `writeBlobToHandle(handle, blob)`;
+- `buildRelativeDownloadPath(filename, opts)` — сборка относительного пути для fallback через `downloads.download`.
 
 #### `core/DownloadHistory.js`
 
@@ -783,7 +791,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 #### `ui/CbzUpdateController.js`
 
-Управляет экраном обновления CBZ (шаблон `cbz-update.html`, `popup.html?cbzUpdate=true`). Поддерживает два режима: синхронизацию папки серии (выбор папки, сохранение `FileSystemDirectoryHandle` в IndexedDB, автодополнение неполных томов и создание новых без дублей) и дополнение одного `.cbz` файла (через `showOpenFilePicker` с fallback на `<input type="file">`). Дозагружает недостающие главы через `DownloadManager.downloadChaptersData()`, перепаковывает архивы через `core/CbzUpdater.js` и обновляет прогресс в `DownloadHistory.recordProgress()`.
+Управляет экраном обновления CBZ (шаблон `cbz-update.html`, `popup.html?cbzUpdate=true`). Поддерживает два режима: синхронизацию папки серии (выбор папки, сохранение `FileSystemDirectoryHandle` через `core/LibraryFolder.js`, автоопределение `<Основная папка>/<Название манги>/`, автодополнение неполных томов и создание новых без дублей) и дополнение одного `.cbz` файла (через `showOpenFilePicker` с fallback на `<input type="file">`). Дозагружает недостающие главы через `DownloadManager.downloadChaptersData()`, перепаковывает архивы через `core/CbzUpdater.js` и обновляет прогресс в `DownloadHistory.recordProgress()`.
 
 #### `ui/SettingsController.js`
 
@@ -792,6 +800,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 - режим ограничения части файла: по размеру или по числу глав (`localStorage['manga_parser_part_limit_mode']`, `size`/`chapters`, по умолчанию `size`). Видно только поле выбранного режима, кнопка «Применить» сохраняет оба значения;
 - максимальный размер части файла, МБ (`localStorage['manga_parser_max_size_mb']`, по умолчанию 200);
 - максимальное число глав в части файла (`localStorage['manga_parser_max_chapters']`, по умолчанию 50);
+- папка библиотеки (`core/LibraryFolder.js`, `core/UserSettings.js`): основная папка через `showDirectoryPicker` (Chrome/Edge, права запрашиваются из клика в `PopupController`), fallback «Подпапка в Загрузках» (`manga_parser_download_subfolder`), «Папка с названием манги» (`manga_parser_create_series_folder`, по умолчанию `true`), «Ведущие нули (`Том_01`)» (`manga_parser_pad_volume_numbers`) и «Перезаписывать существующие файлы» (`manga_parser_overwrite_existing`);
 - отключение повторного сжатия картинок (`localStorage['manga_parser_skip_compression']`, при включении блокирует поля перекодирования);
 - обработка изображений: формат сжатия (`JPEG` / `WebP` для CBZ и ZIP, автооткат на JPEG для PDF/MOBI/FB2/EPUB), качество (`50–100%`, по умолчанию `92%`), максимальное разрешение (`Ш × В`, пусто — исходный размер) и Ч/Б (`grayscale`);
 - вписывание изображений FB2 (`localStorage['manga_parser_fit_fb2_images']`);
