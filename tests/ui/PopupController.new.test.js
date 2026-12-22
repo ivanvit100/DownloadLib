@@ -151,7 +151,7 @@ beforeEach(async () => {
         ]),
     };
 
-    mocks.DownloadHistory = { add: vi.fn(), getAll: vi.fn(() => []), clear: vi.fn() };
+    mocks.DownloadHistory = { add: vi.fn(), getAll: vi.fn(() => []), clear: vi.fn(), getProgress: vi.fn(() => null), recordProgress: vi.fn(), findNewChapters: vi.fn(() => []) };
     mocks.AuthManager = { getToken: vi.fn(async () => null), apply: vi.fn(async () => null) };
     ({ ChapterController: RealChapterController } = await vi.importActual('../../ui/ChapterController.js'));
     mocks.ChapterController = class extends RealChapterController {

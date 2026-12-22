@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { chapterKey, filterByBranch, selectRange, sortChapters } from '../../core/ChapterList.js';
+import { chapterKey, compareChapters, filterByBranch, selectRange, sortChapters } from '../../core/ChapterList.js';
 
 describe('chapterKey', () => {
     it('Uses the chapter id, otherwise the volume and the number', () => {
@@ -39,6 +39,9 @@ describe('sortChapters', () => {
         ]);
         expect(sorted.map(ch => `${ch.volume}/${ch.number}`))
             .toEqual(['/x', 'undefined/undefined', 'NaN/3', '1/NaN', '1/2']);
+        expect(compareChapters({ volume: '1', number: '2' }, { volume: '1', number: '10' })).toBeLessThan(0);
+        expect(compareChapters({ volume: '2', number: '1' }, { volume: '1', number: '99' })).toBeGreaterThan(0);
+        expect(compareChapters({ volume: '1', number: '2' }, { volume: '1', number: '2' })).toBe(0);
     });
 });
 

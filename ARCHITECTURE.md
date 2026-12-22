@@ -507,7 +507,9 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 **`createController()`** — контроллер из `DownloadContext.createController()`: `{ pause(), resume(), stop(), isPaused(), shouldStop(), waitIfPaused(), whenStopped() }` с промисными `waitIfPaused()` и `whenStopped()` без опроса.
 
-**Сохранение файла.** `saveFile(blob, filename)` сохраняет через `downloads.download({url: blob-URL, filename, conflictAction: 'uniquify'})`. Имя очищает `safeFilename`: недопустимые символы — через `TextUtils.sanitizeFilename`, пробелы и точки по краям убираются, расширение сохраняется, пустое имя заменяется на `download`. Blob-URL освобождается по `downloads.onChanged` (`complete` или `interrupted`), а если событие не пришло — через 10 минут. Без downloads API сохранение завершается понятной ошибкой.
+**Загрузка глав без записи файлов.** `downloadChaptersData(options)` загружает выбранные главы и нужные обложки томов в память (без экспорта и сохранения) — используется обновлением существующих CBZ-архивов (`ui/CbzUpdateController.js`).
+
+**Сохранение файла.** `saveFile(blob, filename, options)` при наличии `targetDirHandle` пишет файл напрямую в выбранную папку библиотеки через `writeBlobToHandle`, иначе сохраняет через `downloads.download({url: blob-URL, filename, conflictAction})`, где `filename` при заданной подпапке строится через `buildRelativeDownloadPath` (с необязательной подпапкой серии), а `conflictAction` равен `'overwrite'` при `overwriteExisting: true` и `'uniquify'` по умолчанию. Когда папка библиотеки, подпапка и `overwriteExisting` не заданы, `enqueue` вызывает `saveFile(blob, filename)` с двумя аргументами (совместимость с контрактами плагинов). `_resolveTargetFolder` определяет папку серии внутри корня библиотеки, `_buildVolumeSuffix` учитывает `padVolumeNumbers` (`Том_01`). Имя очищает `safeFilename`: недопустимые символы — через `TextUtils.sanitizeFilename`, пробелы и точки по краям убираются, расширение сохраняется, пустое имя заменяется на `download`. Blob-URL освобождается по `downloads.onChanged` (`complete` или `interrupted`), а если событие не пришло — через 10 минут. Без downloads API сохранение завершается понятной ошибкой.
 
 **Память.** Готовые главы хранятся только в пакете текущего файла. После `export()` и сохранения файла `content` глав пакета обнуляется, а сам пакет очищается, поэтому изображения сохранённых томов не держатся в памяти до конца загрузки. Экспортёр получает данные прежней формы; обнуление происходит только после того, как его промис разрешился.
 
@@ -542,6 +544,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 Список глав и выбранный диапазон — одни и те же функции для попапа и загрузки:
 - `chapterKey(chapter)` — ключ главы: `id`, а без него `v{volume}_ch{number}`. Ключи — значения `<option>` диапазона и параметров `chapterFrom`/`chapterTo` окна загрузки, поэтому диапазон не зависит от порядка и фильтров списка.
+- `compareChapters(a, b)` — сравнение двух глав по тому и номеру (числовое сравнение).
 - `sortChapters(chapters)` — копия, отсортированная по тому, затем по номеру главы. Вызывается только из `BaseService.fetchChapters`.
 - `filterByBranch(chapters, branchId)` — главы ветки перевода с полем `branchId` (нужно запросу главы); без ветки — список как есть.
 - `selectRange(chapters, {fromKey, toKey})` — главы между ключами включительно. Если ключа нет в списке или начало позже конца — понятная ошибка вместо пустого или чужого файла.
@@ -562,11 +565,30 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 Реализован как пайплайн независимых статических классов-модулей. `MangaPatcher.patch(obj)` последовательно применяет каждый. Имена авторов, художников, жанров и тегов извлекаются одной функцией `resolveName(item)`: строка как есть, у объекта — первое непустое из `name`/`rus_name`/`title`.
 
+#### `core/LibraryFolder.js`
+
+Общая работа с папкой библиотеки и путями сохранения (используется `DownloadManager`, `SettingsController`, `PopupController` и `CbzUpdateController`):
+- хранение `FileSystemDirectoryHandle` в IndexedDB (`downloadlib_cbz_handles`, `saveFolderHandle`, `loadFolderHandle`, `clearFolderHandle`, `saveLibraryRoot`, `loadLibraryRoot`, `clearLibraryRoot`, ключ корня `LIBRARY_ROOT_KEY = '__library_root__'`);
+- проверка и запрос прав доступа (`hasFolderPermission`, `ensureFolderPermission`);
+- `safeFolderName(name)`, `resolveSeriesFolder(rootHandle, seriesName, { create, createSeriesFolder })`, атомарная запись `writeBlobToHandle(handle, blob)`;
+- `buildRelativeDownloadPath(filename, opts)` — сборка относительного пути для fallback через `downloads.download`.
+
 #### `core/DownloadHistory.js`
 
 Хранит до 10 последних успешных загрузок в `localStorage` (через `SafeStorage`), ключ `manga_parser_download_history`.
 
-Методы: `add(entry)`, `getAll()`, `clear()`. `add()` добавляет запись в начало массива и обрезает список до 10. Вызывается из `DownloadManager` после успешного сохранения файла.
+Методы истории: `add(entry)`, `getAll()`, `clear()`. `add()` добавляет запись в начало массива и обрезает список до 10. Вызывается из `DownloadManager` после успешного сохранения файла.
+
+Отдельный ключ `manga_parser_title_progress` хранит последний скачанный прогресс по каждому тайтлу без лимита в 10 записей (`recordProgress`, `getProgress`, `findNewChapters`). Прогресс сдвигается только вперёд и используется кнопкой «Докачать новые» на экране тайтла.
+
+#### `core/CbzUpdater.js`
+
+Чистая логика обновления существующих CBZ-архивов без повторного кодирования уже сохранённых страниц (`STORE` через `globalThis.JSZip`):
+- `inspectCbzArchive(input, filename, { keepZip })` — читает структуру архива, закладки `ComicInfo.xml`, обложку и список глав (`volume`, `number`);
+- `findMissingChapters(archiveInfo, siteChapters, { volumeOnly })` — определяет недостающие главы архива;
+- `isSameSeries(archiveInfo, manga)` — проверяет соответствие архива открытому тайтлу;
+- `mergeCbzArchive(archiveInfo, manga, newChapters, fallbackCoverBase64)` — дописывает новые главы к исходному архиву без пережатия старых изображений;
+- `planFolderSync(archives, siteChapters, manga)` — строит план обновления неполных томов и создания новых томов для папки серии.
 
 ### Ядро: плагины
 
@@ -722,7 +744,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 Загружает HTML-фрагменты из папки `templates/` в якорный элемент (`#view`). Методы: `init(anchorId)`, `async show(templateName, onReady?)`, `current()`. Один шаблон активен в один момент времени.
 
-Шаблоны: `title.html` (основная форма загрузки), `history.html` (история), `queue.html` (очередь загрузки), `settings.html` (настройки), `wrong-service.html` (не страница сервиса), `no-title.html` (нет тайтла).
+Шаблоны: `title.html` (основная форма загрузки), `cbz-update.html` (обновление CBZ и синхронизация папки серии), `history.html` (история), `queue.html` (очередь загрузки), `settings.html` (настройки), `wrong-service.html` (не страница сервиса), `no-title.html` (нет тайтла).
 
 #### `ui/PopupController.js`
 
@@ -731,8 +753,8 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 **Инициализация (`_init`):**
 1. Инициализирует `TemplateLoader` на элементе `#view`.
 2. Привязывает события оболочки (`_bindShellEvents`): кнопка истории `#historyBtn` показывает шаблон `history`, кнопка очереди `#queueBtn` — шаблон `queue`, кнопка настроек `#settingsBtn` открывает `popup.html?settings=true` в отдельном окне, кнопка `#minimizeBtn` показывается только в отдельном окне (`isInSeparateWindow`) и сворачивает его (`minimizeWindow`: `windows.update(id, {state: 'minimized'})`) — окна типа popup в части оконных менеджеров открываются без штатной кнопки сворачивания.
-3. Если в URL есть `settings`, показывает шаблон `settings` и на этом заканчивает.
-4. Иначе загружает шаблон `title`, привязывает события формы (`_bindTitleEvents`), настраивает слушатели, вызывает `loadMetadata()` и `checkApiHealth()`. При изменении `custom_plugins` перезагружает плагины и список форматов.
+3. Если в URL есть `settings`, показывает шаблон `settings` и на этом заканчивает; при параметре `cbzUpdate` открывает экран `cbz-update` (`CbzUpdateController`).
+4. Иначе загружает шаблон `title`, привязывает события формы (`_bindTitleEvents`), настраивает слушатели, вызывает `loadMetadata()` и `checkApiHealth()`. При изменении `custom_plugins` перезагружает плагины и список форматов. При наличии сохранённого прогресса и новых глав показывает кнопку «Докачать новые (N гл.)».
 
 **`loadMetadata()`** — определяет активную вкладку, парсит slug из URL, создаёт свой экземпляр сервиса через `serviceRegistry` (`findServiceKey` + `createService`), применяет auth-токен, загружает метаданные тайтла, заполняет UI обложкой/описанием, передаёт управление главами в `ChapterController`. Читает URL-параметр `download=true` для автозапуска. Название и описание тайтла выводятся текстом (`_renderMeta` строит `<strong>`/`<small>` через `createEl`), панель параметров загрузки — тоже из DOM-узлов.
 
@@ -767,6 +789,10 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 
 Управляет экраном очереди (шаблон `queue.html`). `init(onBack)` устроен так же, как у `HistoryController`, и, пока экран открыт, перерисовывает список по `DownloadQueueClient.onChange`. Карточки используют стили и функции истории (`formatLabel`, `getServiceColor`): название (или slug), формат, состояние («Скачивается», «В очереди: N», «Не скачан» с текстом ошибки) и кнопка «Удалить» у всех, кроме скачиваемого. Кнопка «Запустить очередь» видна, когда есть ожидающие тайтлы; если окно уже скачивает, на ней ненадолго появляется «Очередь уже скачивается». Кнопка «Очистить очередь» удаляет всё, кроме скачиваемого тайтла.
 
+#### `ui/CbzUpdateController.js`
+
+Управляет экраном обновления CBZ (шаблон `cbz-update.html`, `popup.html?cbzUpdate=true`). Поддерживает два режима: синхронизацию папки серии (выбор папки, сохранение `FileSystemDirectoryHandle` через `core/LibraryFolder.js`, автоопределение `<Основная папка>/<Название манги>/`, автодополнение неполных томов и создание новых без дублей) и дополнение одного `.cbz` файла (через `showOpenFilePicker` с fallback на `<input type="file">`). Дозагружает недостающие главы через `DownloadManager.downloadChaptersData()`, перепаковывает архивы через `core/CbzUpdater.js` и обновляет прогресс в `DownloadHistory.recordProgress()`.
+
 #### `ui/SettingsController.js`
 
 Управляет экраном настроек (шаблон `settings.html`, окно `popup.html?settings=true`). `init(onBack)` устроен так же, как у `HistoryController`. Разделы экрана:
@@ -774,6 +800,7 @@ Origin запроса запоминается в `onBeforeSendHeaders` и за�
 - режим ограничения части файла: по размеру или по числу глав (`localStorage['manga_parser_part_limit_mode']`, `size`/`chapters`, по умолчанию `size`). Видно только поле выбранного режима, кнопка «Применить» сохраняет оба значения;
 - максимальный размер части файла, МБ (`localStorage['manga_parser_max_size_mb']`, по умолчанию 200);
 - максимальное число глав в части файла (`localStorage['manga_parser_max_chapters']`, по умолчанию 50);
+- папка библиотеки (`core/LibraryFolder.js`, `core/UserSettings.js`): основная папка через `showDirectoryPicker` (Chrome/Edge, права запрашиваются из клика в `PopupController`), fallback «Подпапка в Загрузках» (`manga_parser_download_subfolder`), «Папка с названием манги» (`manga_parser_create_series_folder`, по умолчанию `true`), «Ведущие нули (`Том_01`)» (`manga_parser_pad_volume_numbers`) и «Перезаписывать существующие файлы» (`manga_parser_overwrite_existing`);
 - отключение повторного сжатия картинок (`localStorage['manga_parser_skip_compression']`, при включении блокирует поля перекодирования);
 - обработка изображений: формат сжатия (`JPEG` / `WebP` для CBZ и ZIP, автооткат на JPEG для PDF/MOBI/FB2/EPUB), качество (`50–100%`, по умолчанию `92%`), максимальное разрешение (`Ш × В`, пусто — исходный размер) и Ч/Б (`grayscale`);
 - вписывание изображений FB2 (`localStorage['manga_parser_fit_fb2_images']`);

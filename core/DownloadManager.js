@@ -14,13 +14,17 @@ import { chapterErrorText, DEFERRED_SETTINGS, estimateContentSize, waitWithDeadl
 import { createController, DownloadContext } from './DownloadContext.js';
 import { EventBus } from './EventBus.js';
 import { ImageCompressor } from './ImageCompressor.js';
+import {
+    buildRelativeDownloadPath, hasFolderPermission, loadLibraryRoot, resolveSeriesFolder, writeBlobToHandle
+} from './LibraryFolder.js';
 import { MangaPatcher } from './MangaPatcher.js';
 import { PORT_KEEP_ALIVE } from './MessageTypes.js';
 import { PluginManager } from './PluginManager.js';
 import { sanitizeFilename } from './TextUtils.js';
 import {
     COVER_QUALITY_DEFAULT, COVER_QUALITY_ORIG, DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_SIZE_MB,
-    IMAGE_FORMAT_JPEG, IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, normalizeImageDimension, normalizeImageQuality
+    IMAGE_FORMAT_JPEG, IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, normalizeImageDimension, normalizeImageQuality,
+    readFolderSettings
 } from './UserSettings.js';
 import { ExporterRegistry } from '../exporters/ExporterRegistry.js';
 import { extractSlug } from '../services/ServiceHosts.js';
@@ -275,6 +279,8 @@ export class DownloadManager {
             clampLevels,
             autoCrop,
             coverQuality: normalizedCoverQuality,
+            folderSettings: options.folderSettings || readFolderSettings(),
+            targetDirHandle: null,
             volumeCovers: new Map(),
             status: 'initializing',
             progress: 0,
@@ -491,6 +497,9 @@ export class DownloadManager {
             const patched = MangaPatcher.patch(metadata);
             downloadState.manga = patched;
             downloadState.mangaId = patched.id || null;
+            downloadState.targetDirHandle = await this._resolveTargetFolder(
+                patched.name, downloadState.folderSettings
+            );
 
             this.updateStatus(downloadId, 'Загружаем обложку...', 7);
             const covers = service.getCovers ? await service.getCovers(downloadState.slug) : [];
@@ -521,6 +530,82 @@ export class DownloadManager {
             this.updateStatus(downloadId, `Ошибка: ${error.message}`, -1);
             this.eventBus.emit('download:failed', { downloadState, error });
             throw error;
+        } finally {
+            ctx.dispose();
+            if (service.ctx === ctx) service.attach(null);
+            this._stopKeepAlive(keepAlive);
+            setTimeout(() => this.activeDownloads.delete(downloadId), 5000);
+        }
+    }
+
+    /**
+     * Загружает указанный список глав с использованием полного пайплайна обработки
+     * изображений, лимитера запросов, отложенных загрузок и контроллера паузы/стопа,
+     * но возвращает данные глав (и обложек томов) вместо сохранения на диск —
+     * используется обновлением и синхронизацией локальных CBZ-архивов.
+     * @param {{slug?: string, serviceKey?: string, chapters: object[], format?: string,
+     * splitPages?: boolean, skipCompression?: boolean, imageSettings?: ?object,
+     * coverQuality?: string, authToken?: ?string, controller?: object}} options
+     * Параметры загрузки глав.
+     * @returns {Promise<{manga: object, chapters: object[], stopped: boolean,
+     * getCover: function(*): Promise<string>}>}
+     */
+    async downloadChaptersData(options) {
+        const { chapters, format = 'cbz', authToken = null, serviceKey, url } = options;
+        const service = this._resolveService(serviceKey, url, authToken);
+        const downloadState = this._createDownloadState({ ...options, format }, service);
+        const { id: downloadId, ctx } = downloadState;
+
+        this.activeDownloads.set(downloadId, downloadState);
+        this.eventBus.emit('download:started', downloadState);
+
+        const keepAlive = this._startKeepAlive();
+        service.attach(ctx);
+        ctx.activate();
+
+        try {
+            this.updateStatus(downloadId, 'Загрузка метаданных...', 5);
+            const metadata = await service.getManga(downloadState.slug);
+            const patched = MangaPatcher.patch(metadata);
+            downloadState.manga = patched;
+            downloadState.mangaId = patched.id || null;
+
+            const covers = service.getCovers ? await service.getCovers(downloadState.slug) : [];
+            downloadState.volumeCovers = buildVolumeCoverMap(covers, downloadState.coverQuality);
+            const coverOpts = this._coverCompressOptions(downloadState);
+            const resolvedCovers = new Map();
+            const fallbackCover = patched.cover
+                ? await this._fetchCoverBase64(service, patched.cover, coverOpts)
+                : '';
+            const volumesNeeded = new Set(chapters.map(ch => normalizeVolumeKey(this._chapterVolume(ch))));
+            for (const key of volumesNeeded) {
+                const volumeUrl = downloadState.volumeCovers.get(key);
+                if (!volumeUrl) continue;
+                const value = await this._fetchCoverBase64(service, volumeUrl, coverOpts);
+                if (value) resolvedCovers.set(key, value);
+            }
+            const getCover = volume => resolvedCovers.get(normalizeVolumeKey(volume)) || fallbackCover;
+
+            const results = [];
+            for (let i = 0; i < chapters.length; i++) {
+                const chapter = chapters[i];
+                const progress = Math.floor((i / chapters.length) * 80) + 10;
+                await downloadState.controller.waitIfPaused();
+                if (downloadState.controller.shouldStop()) break;
+
+                this.updateStatus(downloadId, this._withPendingInfo(downloadState,
+                    `Глава ${i + 1}/${chapters.length}: ${chapter.name || chapter.number}`), progress);
+                const result = await this._downloadChapterOrDefer(service, downloadState, chapter);
+                if (ctx.interrupted) break;
+                this._trackDeferred(downloadState, result);
+                results.push(result);
+            }
+
+            const stopped = !!(downloadState.controller.shouldStop() || ctx.interrupted);
+            if (stopped) downloadState.deferred?.cancelAll('download stopped');
+            await this._waitForDeferred(downloadState, null, { report: true, progress: 92 });
+
+            return { manga: patched, chapters: results, stopped, getCover };
         } finally {
             ctx.dispose();
             if (service.ctx === ctx) service.attach(null);
@@ -623,14 +708,44 @@ export class DownloadManager {
     }
 
     /**
+     * Подбирает папку библиотеки для прямой записи файлов (без дублей `(1)`),
+     * если пользователь выбрал её в настройках и права уже выданы в этой сессии.
+     * Иначе возвращает null — загрузка сохранится через downloads.download.
+     * @param {string} seriesName - Название манги.
+     * @param {{createSeriesFolder?: boolean}} folderSettings - Настройки папок.
+     * @returns {Promise<?FileSystemDirectoryHandle>}
+     */
+    async _resolveTargetFolder(seriesName, folderSettings) {
+        const rootHandle = await loadLibraryRoot();
+        if (!rootHandle) return null;
+        if (!(await hasFolderPermission(rootHandle, 'readwrite'))) {
+            log.warn('Library folder permission not granted in this session, falling back to browser Downloads');
+            return null;
+        }
+
+        try {
+            return await resolveSeriesFolder(rootHandle, seriesName, {
+                create: true,
+                createSeriesFolder: folderSettings?.createSeriesFolder !== false
+            });
+        } catch (e) {
+            log.warn('Failed to open/create series folder in library, falling back to Downloads:', e);
+            return null;
+        }
+    }
+
+    /**
      * Строит суффикс названия файла тома, добавляя номер части при разбиении
      * тома на несколько файлов из-за превышения лимита размера или числа глав.
      * @param {*} volume - Номер тома.
      * @param {number} partIndex - Порядковый номер части (1 — единственная/первая часть).
+     * @param {boolean} [padVolumes=false] - Дополнять ли однозначные номера нулём (`Том 01`).
      * @returns {string} Суффикс вида " Том N" или " Том N (Часть M)".
      */
-    _buildVolumeSuffix(volume, partIndex) {
-        return partIndex > 1 ? ` Том ${volume} (Часть ${partIndex})` : ` Том ${volume}`;
+    _buildVolumeSuffix(volume, partIndex, padVolumes = false) {
+        const raw = String(volume ?? '').trim();
+        const label = padVolumes && /^\d+$/.test(raw) ? raw.padStart(2, '0') : volume;
+        return partIndex > 1 ? ` Том ${label} (Часть ${partIndex})` : ` Том ${label}`;
     }
 
     /**
@@ -752,7 +867,9 @@ export class DownloadManager {
         return {
             prefetch,
             enqueue: (batch, volume, partIndex, progress) => {
-                const suffix = this._buildVolumeSuffix(volume, partIndex);
+                const suffix = this._buildVolumeSuffix(
+                    volume, partIndex, downloadState.folderSettings?.padVolumeNumbers
+                );
                 chain = chain.then(async () => {
                     if (failure) return;
                     await this._waitForDeferred(downloadState, batch);
@@ -760,7 +877,15 @@ export class DownloadManager {
                         `Сохранение тома ${volume}${partIndex > 1 ? `, часть ${partIndex}` : ''}...`, progress);
                     const batchCover = await resolveCover(volume);
                     const file = await exporter.export({ ...manga, name: manga.name + suffix }, batch, batchCover);
-                    await this.saveFile(file.blob, file.filename);
+                    const { targetDirHandle, folderSettings } = downloadState;
+                    if (targetDirHandle || folderSettings?.subfolder || folderSettings?.overwriteExisting) {
+                        await this.saveFile(file.blob, file.filename, {
+                            targetDirHandle,
+                            seriesName: manga.name,
+                            folderSettings
+                        });
+                    } else
+                        await this.saveFile(file.blob, file.filename);
                     this._releaseBatch(batch);
                 }).catch(error => {
                     failure = error;
@@ -1006,24 +1131,47 @@ export class DownloadManager {
     }
 
     /**
-     * Сохраняет готовый файл через downloads API браузера. Имя файла очищается
-     * (с сохранением расширения), при совпадении имён браузер добавляет номер.
+     * Сохраняет готовый файл: при наличии targetDirHandle пишет напрямую в
+     * выбранную папку библиотеки (атомарно, без суффикса `(1)`), иначе использует
+     * downloads API браузера (с опциональной подпапкой и папкой названия манги).
      * Временный blob-URL освобождается, когда браузер сообщит о завершении
      * или прерывании загрузки, но не позже чем через REVOKE_FALLBACK_MS.
      * @param {Blob} blob - Содержимое файла.
      * @param {string} filename - Имя сохраняемого файла.
+     * @param {{targetDirHandle?: ?FileSystemDirectoryHandle, seriesName?: string,
+     * folderSettings?: {subfolder?: string, createSeriesFolder?: boolean,
+     * overwriteExisting?: boolean}}} [options] -
+     * Настройки пути сохранения.
      * @returns {Promise<void>}
      * @throws {Error} Если downloads API недоступен или браузер отклонил загрузку.
      */
-    async saveFile(blob, filename) {
+    async saveFile(blob, filename, options = {}) {
+        const cleanName = safeFilename(filename);
+        if (options.targetDirHandle) {
+            const fileHandle = await options.targetDirHandle.getFileHandle(cleanName, { create: true });
+            await writeBlobToHandle(fileHandle, blob);
+            return;
+        }
+
         const downloads = extensionApi?.downloads;
         if (!downloads?.download)
             throw new Error('Сохранение файла недоступно: у расширения нет доступа к загрузкам браузера');
 
+        const folderSettings = options.folderSettings || {};
+        const subfolder = (folderSettings.subfolder || '').trim();
+        const downloadPath = subfolder
+            ? buildRelativeDownloadPath(cleanName, {
+                subfolder,
+                seriesName: options.seriesName || '',
+                createSeriesFolder: folderSettings.createSeriesFolder !== false
+            })
+            : cleanName;
+        const conflictAction = folderSettings.overwriteExisting ? 'overwrite' : 'uniquify';
+
         const url = URL.createObjectURL(blob);
         const release = this._revokeWhenDone(downloads, url);
         try {
-            const id = await downloads.download({ url, filename: safeFilename(filename), conflictAction: 'uniquify' });
+            const id = await downloads.download({ url, filename: downloadPath, conflictAction });
             release.track(id);
         } catch (error) {
             release.now();

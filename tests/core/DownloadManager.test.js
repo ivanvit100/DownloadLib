@@ -1911,4 +1911,109 @@ describe('DownloadManager', () => {
             }
         });
     });
+
+    describe('downloadChaptersData', () => {
+        it('downloads selected chapters and resolves per-volume covers with fallback', async () => {
+            const dm = new DownloadManager();
+            mocks.fetchViaTab = vi.fn(async url => (
+                url.includes('v15')
+                    ? { ok: false, status: 404, error: 'HTTP 404' }
+                    : { ok: true, base64: 'COVER_DATA', contentType: 'image/jpeg' }
+            ));
+            const service = asService({
+                ...serviceMock,
+                fetchCovers: vi.fn(async () => ({
+                    data: [
+                        { info: '14', cover: { default: 'https://img/v14.jpg' } },
+                        { info: '15', cover: { default: 'https://img/v15.jpg' } }
+                    ]
+                })),
+                fetchMangaMetadata: vi.fn(async () => ({ data: { name: 'Series', cover: 'https://img/main.jpg' } })),
+                fetchChapter: vi.fn(async (_slug, num) => ({ data: { content: [{ type: 'text', text: `ch-${num}` }] } }))
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            const res = await dm.downloadChaptersData({
+                slug: 'slug',
+                serviceKey: 'mangalib',
+                format: 'cbz',
+                chapters: [createChapter('14', '189'), createChapter('15', '191'), createChapter('16', '195')]
+            });
+            expect(res.stopped).toBe(false);
+            expect(res.chapters).toHaveLength(3);
+            expect(res.getCover('14')).toBe('data:image/jpeg;base64,COVER_DATA');
+            expect(res.getCover('15')).toBe('data:image/jpeg;base64,COVER_DATA');
+            expect(res.getCover('16')).toBe('data:image/jpeg;base64,COVER_DATA');
+        });
+
+        it('stops early when controller is stopped mid-download', async () => {
+            const dm = new DownloadManager();
+            const controller = dm.createController();
+            const service = asService({
+                ...serviceMock,
+                getCovers: undefined,
+                fetchMangaMetadata: vi.fn(async () => ({ data: { rus_name: 'Series' } })),
+                fetchChapter: vi.fn(async (_slug, num) => {
+                    controller.stop();
+                    return { data: { content: [{ type: 'text', text: `ch-${num}` }] } };
+                })
+            });
+            mocks.serviceRegistry.createService = vi.fn(() => service);
+
+            const res = await dm.downloadChaptersData({
+                slug: 'slug',
+                serviceKey: 'mangalib',
+                chapters: [createChapter('14', '189'), createChapter('14', '190')],
+                controller
+            });
+            expect(res.stopped).toBe(true);
+            expect(res.chapters).toHaveLength(1);
+        });
+    });
+
+    describe('library folders and volume padding', () => {
+        it('_buildVolumeSuffix pads integer volumes when padVolumes is enabled', () => {
+            const dm = new DownloadManager();
+            expect(dm._buildVolumeSuffix('1', 1, false)).toBe(' Том 1');
+            expect(dm._buildVolumeSuffix('1', 1, true)).toBe(' Том 01');
+            expect(dm._buildVolumeSuffix('14', 2, true)).toBe(' Том 14 (Часть 2)');
+            expect(dm._buildVolumeSuffix('extra', 1, true)).toBe(' Том extra');
+        });
+
+        it('saveFile writes directly into targetDirHandle or uses subfolder/seriesName fallback', async () => {
+            const dm = new DownloadManager();
+            const writable = { write: vi.fn(async () => {}), close: vi.fn(async () => {}) };
+            const fileHandle = { createWritable: vi.fn(async () => writable) };
+            const dirHandle = { getFileHandle: vi.fn(async () => fileHandle) };
+            const blob = new Blob(['cbz']);
+
+            await dm.saveFile(blob, 'Series Том 01.cbz', { targetDirHandle: dirHandle });
+            expect(dirHandle.getFileHandle).toHaveBeenCalledWith('Series Том 01.cbz', { create: true });
+            expect(writable.write).toHaveBeenCalledWith(blob);
+            expect(downloadsMock.download).not.toHaveBeenCalled();
+
+            await dm.saveFile(blob, 'Series Том 01.cbz', {
+                seriesName: 'My: Series',
+                folderSettings: { subfolder: 'Manga', createSeriesFolder: true }
+            });
+            expect(downloadsMock.download).toHaveBeenCalledWith(expect.objectContaining({
+                filename: 'Manga/My_ Series/Series Том 01.cbz',
+                conflictAction: 'uniquify'
+            }));
+
+            await dm.saveFile(blob, 'Series Том 01.cbz', {
+                seriesName: 'My: Series',
+                folderSettings: { subfolder: 'Manga', createSeriesFolder: true, overwriteExisting: true }
+            });
+            expect(downloadsMock.download).toHaveBeenCalledWith(expect.objectContaining({
+                filename: 'Manga/My_ Series/Series Том 01.cbz',
+                conflictAction: 'overwrite'
+            }));
+        });
+
+        it('_resolveTargetFolder returns null when no library root or permission missing', async () => {
+            const dm = new DownloadManager();
+            expect(await dm._resolveTargetFolder('Series', {})).toBeNull();
+        });
+    });
 });
