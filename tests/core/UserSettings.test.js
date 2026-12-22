@@ -5,10 +5,10 @@ import {
     IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_KEY,
     IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY,
     IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
-    normalizeImageDimension, normalizeImageQuality, PAD_VOLUME_NUMBERS_KEY, PART_LIMIT_CHAPTERS,
-    PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES,
-    readCoverQuality, readFolderSettings, readImageSettings, readPartLimit, readPartLimitMode,
-    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
+    normalizeImageDimension, normalizeImageQuality, OVERWRITE_EXISTING_KEY, PAD_VOLUME_NUMBERS_KEY,
+    PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY,
+    RANGE_MODE_VOLUMES, readCoverQuality, readFolderSettings, readImageSettings, readPartLimit,
+    readPartLimitMode, readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../../core/UserSettings.js';
 
 beforeEach(() => localStorage.clear());
@@ -170,15 +170,18 @@ describe('core/UserSettings', () => {
             expect(readFolderSettings()).toEqual({
                 subfolder: '',
                 createSeriesFolder: true,
-                padVolumeNumbers: false
+                padVolumeNumbers: false,
+                overwriteExisting: false
             });
             localStorage.setItem(DOWNLOAD_SUBFOLDER_KEY, '  Manga  ');
             localStorage.setItem(CREATE_SERIES_FOLDER_KEY, 'false');
             localStorage.setItem(PAD_VOLUME_NUMBERS_KEY, 'true');
+            localStorage.setItem(OVERWRITE_EXISTING_KEY, 'true');
             expect(readFolderSettings()).toEqual({
                 subfolder: 'Manga',
                 createSeriesFolder: false,
-                padVolumeNumbers: true
+                padVolumeNumbers: true,
+                overwriteExisting: true
             });
         });
     });

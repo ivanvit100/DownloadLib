@@ -66,6 +66,9 @@ export const CREATE_SERIES_FOLDER_KEY = 'manga_parser_create_series_folder';
 /** Добавлять ведущие нули к однозначным номерам томов (`Том_01` вместо `Том_1`). */
 export const PAD_VOLUME_NUMBERS_KEY = 'manga_parser_pad_volume_numbers';
 
+/** Перезаписывать существующие файлы при совпадении имени (conflictAction: 'overwrite'). */
+export const OVERWRITE_EXISTING_KEY = 'manga_parser_overwrite_existing';
+
 /** Стандартная обложка (~375px), минимальный трафик. */
 export const COVER_QUALITY_DEFAULT = 'default';
 
@@ -208,15 +211,18 @@ export function readImageSettings() {
 /**
  * Читает настройки папок и именования файлов томов:
  * подпапку в Загрузках (fallback), создание подпапки по названию манги
- * (включено по умолчанию) и ведущие нули в номере тома (`Том_01`).
- * @returns {{subfolder: string, createSeriesFolder: boolean, padVolumeNumbers: boolean}}
+ * (включено по умолчанию), ведущие нули в номере тома (`Том_01`) и
+ * перезапись существующих файлов при совпадении имени.
+ * @returns {{subfolder: string, createSeriesFolder: boolean, padVolumeNumbers: boolean,
+ * overwriteExisting: boolean}}
  */
 export function readFolderSettings() {
     const createRaw = settingsStorage.get(CREATE_SERIES_FOLDER_KEY);
     return {
         subfolder: (settingsStorage.get(DOWNLOAD_SUBFOLDER_KEY) || '').trim(),
         createSeriesFolder: createRaw === null ? true : createRaw === 'true',
-        padVolumeNumbers: settingsStorage.get(PAD_VOLUME_NUMBERS_KEY) === 'true'
+        padVolumeNumbers: settingsStorage.get(PAD_VOLUME_NUMBERS_KEY) === 'true',
+        overwriteExisting: settingsStorage.get(OVERWRITE_EXISTING_KEY) === 'true'
     };
 }
 

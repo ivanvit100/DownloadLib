@@ -1997,7 +1997,17 @@ describe('DownloadManager', () => {
                 folderSettings: { subfolder: 'Manga', createSeriesFolder: true }
             });
             expect(downloadsMock.download).toHaveBeenCalledWith(expect.objectContaining({
-                filename: 'Manga/My_ Series/Series Том 01.cbz'
+                filename: 'Manga/My_ Series/Series Том 01.cbz',
+                conflictAction: 'uniquify'
+            }));
+
+            await dm.saveFile(blob, 'Series Том 01.cbz', {
+                seriesName: 'My: Series',
+                folderSettings: { subfolder: 'Manga', createSeriesFolder: true, overwriteExisting: true }
+            });
+            expect(downloadsMock.download).toHaveBeenCalledWith(expect.objectContaining({
+                filename: 'Manga/My_ Series/Series Том 01.cbz',
+                conflictAction: 'overwrite'
             }));
         });
 

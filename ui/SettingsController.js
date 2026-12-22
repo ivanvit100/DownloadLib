@@ -16,10 +16,10 @@ import {
     DOWNLOAD_SUBFOLDER_KEY, FIT_FB2_IMAGES_KEY, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY,
     IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY,
     IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
-    normalizeImageDimension, normalizeImageQuality, PAD_VOLUME_NUMBERS_KEY, PART_LIMIT_CHAPTERS,
-    PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES,
-    readCoverQuality, readFolderSettings, readImageSettings, readPartLimitMode, readRangeMode,
-    readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
+    normalizeImageDimension, normalizeImageQuality, OVERWRITE_EXISTING_KEY, PAD_VOLUME_NUMBERS_KEY,
+    PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY,
+    RANGE_MODE_VOLUMES, readCoverQuality, readFolderSettings, readImageSettings, readPartLimitMode,
+    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../core/UserSettings.js';
 import { serviceRegistry } from '../services/ServiceRegistry.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
@@ -487,7 +487,7 @@ export const SettingsController = {
                 + 'В Firefox можно указать подпапку в Загрузках ниже.';
         }
 
-        const { subfolder, createSeriesFolder, padVolumeNumbers } = readFolderSettings();
+        const { subfolder, createSeriesFolder, padVolumeNumbers, overwriteExisting } = readFolderSettings();
         const subInput = $el('settingsDownloadSubfolder');
         if (subInput) subInput.value = subfolder;
 
@@ -496,6 +496,9 @@ export const SettingsController = {
 
         const padBox = $el('settingsPadVolumeNumbers');
         if (padBox) padBox.checked = padVolumeNumbers;
+
+        const overwriteBox = $el('settingsOverwriteExisting');
+        if (overwriteBox) overwriteBox.checked = overwriteExisting;
 
         const saved = hasPicker ? await loadLibraryRoot() : null;
         this._updateLibraryFolderLabel(saved);
@@ -557,6 +560,12 @@ export const SettingsController = {
         if (padBox) {
             padBox.addEventListener('change', () =>
                 settingsStorage.set(PAD_VOLUME_NUMBERS_KEY, padBox.checked));
+        }
+
+        const overwriteBox = $el('settingsOverwriteExisting');
+        if (overwriteBox) {
+            overwriteBox.addEventListener('change', () =>
+                settingsStorage.set(OVERWRITE_EXISTING_KEY, overwriteBox.checked));
         }
     },
 

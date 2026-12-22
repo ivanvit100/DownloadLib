@@ -877,11 +877,12 @@ export class DownloadManager {
                         `Сохранение тома ${volume}${partIndex > 1 ? `, часть ${partIndex}` : ''}...`, progress);
                     const batchCover = await resolveCover(volume);
                     const file = await exporter.export({ ...manga, name: manga.name + suffix }, batch, batchCover);
-                    if (downloadState.targetDirHandle || downloadState.folderSettings?.subfolder) {
+                    const { targetDirHandle, folderSettings } = downloadState;
+                    if (targetDirHandle || folderSettings?.subfolder || folderSettings?.overwriteExisting) {
                         await this.saveFile(file.blob, file.filename, {
-                            targetDirHandle: downloadState.targetDirHandle,
+                            targetDirHandle,
                             seriesName: manga.name,
-                            folderSettings: downloadState.folderSettings
+                            folderSettings
                         });
                     } else
                         await this.saveFile(file.blob, file.filename);
@@ -1138,7 +1139,8 @@ export class DownloadManager {
      * @param {Blob} blob - Содержимое файла.
      * @param {string} filename - Имя сохраняемого файла.
      * @param {{targetDirHandle?: ?FileSystemDirectoryHandle, seriesName?: string,
-     * folderSettings?: {subfolder?: string, createSeriesFolder?: boolean}}} [options] -
+     * folderSettings?: {subfolder?: string, createSeriesFolder?: boolean,
+     * overwriteExisting?: boolean}}} [options] -
      * Настройки пути сохранения.
      * @returns {Promise<void>}
      * @throws {Error} Если downloads API недоступен или браузер отклонил загрузку.
@@ -1164,11 +1166,12 @@ export class DownloadManager {
                 createSeriesFolder: folderSettings.createSeriesFolder !== false
             })
             : cleanName;
+        const conflictAction = folderSettings.overwriteExisting ? 'overwrite' : 'uniquify';
 
         const url = URL.createObjectURL(blob);
         const release = this._revokeWhenDone(downloads, url);
         try {
-            const id = await downloads.download({ url, filename: downloadPath, conflictAction: 'uniquify' });
+            const id = await downloads.download({ url, filename: downloadPath, conflictAction });
             release.track(id);
         } catch (error) {
             release.now();

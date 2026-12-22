@@ -910,6 +910,7 @@ describe('debug info', () => {
             <input id="settingsDownloadSubfolder" type="text" />
             <input id="settingsCreateSeriesFolder" type="checkbox" />
             <input id="settingsPadVolumeNumbers" type="checkbox" />
+            <input id="settingsOverwriteExisting" type="checkbox" />
         `);
         const dirHandle = { name: 'E-Ink Manga' };
         globalThis.showDirectoryPicker = vi.fn()
@@ -923,6 +924,7 @@ describe('debug info', () => {
         expect(document.getElementById('libraryFolderName').textContent).toBe('Не выбрана');
         expect(document.getElementById('settingsCreateSeriesFolder').checked).toBe(true);
         expect(document.getElementById('settingsPadVolumeNumbers').checked).toBe(false);
+        expect(document.getElementById('settingsOverwriteExisting').checked).toBe(false);
 
         document.getElementById('pickLibraryFolderBtn').click();
         await vi.waitFor(() => expect(document.getElementById('libraryFolderName').textContent).toBe('E-Ink Manga'));
@@ -953,6 +955,11 @@ describe('debug info', () => {
         padBox.checked = true;
         padBox.dispatchEvent(new Event('change'));
         expect(localStorage.getItem('manga_parser_pad_volume_numbers')).toBe('true');
+
+        const overwriteBox = document.getElementById('settingsOverwriteExisting');
+        overwriteBox.checked = true;
+        overwriteBox.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_overwrite_existing')).toBe('true');
 
         delete globalThis.showDirectoryPicker;
         await SettingsController._renderLibraryFolder();
