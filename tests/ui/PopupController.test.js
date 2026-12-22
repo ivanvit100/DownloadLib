@@ -147,7 +147,7 @@ beforeEach(async () => {
             { value: 'simple', label: 'TXT/JPEG' },
         ]),
     };
-    mocks.DownloadHistory = { add: vi.fn(), getAll: vi.fn(() => []), clear: vi.fn() };
+    mocks.DownloadHistory = { add: vi.fn(), getAll: vi.fn(() => []), clear: vi.fn(), getProgress: vi.fn(() => null), recordProgress: vi.fn(), findNewChapters: vi.fn(() => []) };
     mocks.AuthManager = { getToken: vi.fn(async () => null), apply: vi.fn(async () => null) };
     mocks.ChapterController = class {
         constructor() { this._allChapters = []; }
@@ -1536,5 +1536,83 @@ it('Sets formatSelector value from localStorage', async () => {
         select.remove();
         expect(() => controller._syncFormatOptions('ranobelib', null)).not.toThrow();
         setItemSpy.mockRestore();
+    });
+
+    it('shows resume button when newer chapters exist and sets range on click (including volume mode fallback)', () => {
+        document.body.insertAdjacentHTML('beforeend', '<button id="resumeDownloadBtn" style="display:none"></button>');
+        const controller = new PopupController();
+        controller.currentServiceKey = 'mangalib';
+        controller.currentSlug = 'series';
+        const chapters = [
+            { id: 1, volume: '14', number: '188', branches: [{ branch_id: 3 }] },
+            { id: 2, volume: '14', number: '189', branches: [{ branch_id: 3 }] },
+            { id: 3, volume: '15', number: '191', branches: [{ branch_id: 3 }] }
+        ];
+        controller.chapterController.getChapters = vi.fn(() => chapters);
+        mocks.DownloadHistory.getProgress = vi.fn(() => ({ volume: 14, number: 188, branchId: 3 }));
+        mocks.DownloadHistory.findNewChapters = vi.fn(() => [chapters[1], chapters[2]]);
+
+        controller._updateResumeButton();
+        const resumeBtn = document.getElementById('resumeDownloadBtn');
+        expect(resumeBtn.style.display).toBe('block');
+        expect(resumeBtn.textContent).toBe('Докачать новые (2 гл.)');
+
+        const fromSelect = document.getElementById('chapterFromSelect');
+        const toSelect = document.getElementById('chapterToSelect');
+        fromSelect.innerHTML = '<option value="v14_start">Том 14</option><option value="3">Том 15</option>';
+        toSelect.innerHTML = '<option value="v14_end">Том 14</option><option value="3">Том 15</option>';
+        const dlClick = vi.spyOn(document.getElementById('downloadBtn'), 'click').mockImplementation(() => {});
+        controller._handleResumeClick();
+        expect(fromSelect.value).toBe('v14_start');
+        expect(toSelect.value).toBe('3');
+        expect(dlClick).toHaveBeenCalledTimes(1);
+
+        mocks.DownloadHistory.findNewChapters = vi.fn(() => []);
+        controller._updateResumeButton();
+        expect(resumeBtn.style.display).toBe('none');
+    });
+
+    it('opens CBZ update screen in a separate window from popup or inline in standalone window', async () => {
+        document.body.insertAdjacentHTML('beforeend', '<button id="cbzUpdateBtn" style="display:none"></button>');
+        const controller = new PopupController();
+        controller.currentServiceKey = 'mangalib';
+        controller.currentSlug = 'series';
+        controller.currentManga = { name: 'Серия' };
+        controller._activeTabId = 9;
+        const formatSelect = document.getElementById('formatSelector');
+        formatSelect.innerHTML = '<option value="cbz">CBZ</option><option value="fb2">FB2</option>';
+        formatSelect.value = 'cbz';
+        controller._syncCbzUpdateButton();
+        expect(document.getElementById('cbzUpdateBtn').style.display).toBe('block');
+
+        vi.spyOn(controller, 'isInSeparateWindow').mockResolvedValueOnce(false);
+        const openSpy = vi.spyOn(controller, 'openInNewContext').mockResolvedValueOnce();
+        await controller._handleCbzUpdateClick();
+        expect(openSpy).toHaveBeenCalledWith(expect.stringContaining('cbzUpdate=true'));
+
+        vi.spyOn(controller, 'isInSeparateWindow').mockResolvedValueOnce(true);
+        mocks.TemplateLoader.show = vi.fn(async () => {});
+        await controller._handleCbzUpdateClick();
+        expect(mocks.TemplateLoader.show).toHaveBeenCalledWith('cbz-update', expect.any(Function));
+    });
+
+    it('_openCbzUpdateFromUrl loads title metadata and falls back to no-title when service missing', async () => {
+        const controller = new PopupController();
+        mocks.TemplateLoader.show = vi.fn(async (_tpl, cb) => { if (cb) await cb(); });
+        mocks.serviceRegistry.getService = vi.fn(() => null);
+        await controller._openCbzUpdateFromUrl(new URLSearchParams('cbzUpdate=true&slug=x&service=missing'));
+        expect(mocks.TemplateLoader.show).toHaveBeenCalledWith('no-title');
+
+        const fakeService = {
+            config: {},
+            getManga: vi.fn(async () => ({ rus_name: 'Серия' })),
+            fetchChapters: vi.fn(async () => [{ id: 1, volume: '14', number: '188' }])
+        };
+        mocks.serviceRegistry.getService = vi.fn(() => fakeService);
+        await controller._openCbzUpdateFromUrl(
+            new URLSearchParams('cbzUpdate=true&slug=series&service=mangalib&tabId=5&branchId=2&splitPages=true')
+        );
+        expect(mocks.TemplateLoader.show).toHaveBeenCalledWith('cbz-update', expect.any(Function));
+        expect(fakeService.getManga).toHaveBeenCalledWith('series');
     });
 });

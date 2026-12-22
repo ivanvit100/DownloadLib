@@ -9,6 +9,7 @@
 
 import { AuthManager } from '../core/AuthManager.js';
 import { browserEnv, extensionApi } from '../core/BrowserApi.js';
+import { chapterKey, filterByBranch, selectRange } from '../core/ChapterList.js';
 import { createLogger } from '../core/ConsoleLogger.js';
 import { createController } from '../core/DownloadContext.js';
 import { DownloadHistory } from '../core/DownloadHistory.js';
@@ -27,6 +28,7 @@ import {
 import { ExporterRegistry } from '../exporters/ExporterRegistry.js';
 import { extractSlug } from '../services/ServiceHosts.js';
 import { serviceRegistry } from '../services/ServiceRegistry.js';
+import { CbzUpdateController } from './CbzUpdateController.js';
 import { ChapterController } from './ChapterController.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
 import { HistoryController } from './HistoryController.js';
@@ -139,6 +141,11 @@ export class PopupController {
             return;
         }
 
+        if (urlParams.has('cbzUpdate')) {
+            await this._openCbzUpdateFromUrl(urlParams);
+            return;
+        }
+
         await TemplateLoader.show('title');
         this._bindTitleEvents();
         this.setupEventListeners();
@@ -162,6 +169,7 @@ export class PopupController {
     async _restoreMainView() {
         const logoInfo = $el('logoInfo');
         if (logoInfo) logoInfo.textContent = '';
+
         await TemplateLoader.show('title');
         this._bindTitleEvents();
         this.setupEventListeners();
@@ -262,8 +270,15 @@ export class PopupController {
                 settingsStorage.set(FORMAT_STORAGE_KEY, formatSelector.value);
                 if (extensionApi?.storage?.local)
                     extensionApi.storage.local.set({ [FORMAT_STORAGE_KEY]: formatSelector.value });
+                this._syncCbzUpdateButton();
             });
         }
+
+        const cbzUpdateBtn = $el('cbzUpdateBtn');
+        if (cbzUpdateBtn) cbzUpdateBtn.addEventListener('click', () => this._handleCbzUpdateClick());
+
+        const resumeBtn = $el('resumeDownloadBtn');
+        if (resumeBtn) resumeBtn.addEventListener('click', () => this._handleResumeClick());
 
         const splitPagesCheckbox = $el('splitPagesCheckbox');
         if (splitPagesCheckbox) {
@@ -394,6 +409,150 @@ export class PopupController {
         const hasDesired = desired && Array.from(select.options).some(opt => opt.value === desired);
         if (hasDesired) select.value = desired;
         else if (select.options.length > 0) select.value = select.options[0].value;
+        this._syncCbzUpdateButton();
+    }
+
+    /**
+     * Показывает кнопку «Обновить / дополнить CBZ» только для формата cbz
+     * на сервисах с изображениями.
+     * @returns {void}
+     */
+    _syncCbzUpdateButton() {
+        const format = $el('formatSelector')?.value;
+        const show = format === 'cbz' && !isTextOnlyService(this.currentServiceKey, this.currentService);
+        setDisplay('cbzUpdateBtn', show ? 'block' : 'none');
+    }
+
+    /**
+     * Проверяет сохранённый прогресс по тайтлу и при наличии новых глав
+     * показывает кнопку быстрой докачки «Докачать новые (N гл.)».
+     * @returns {void}
+     */
+    _updateResumeButton() {
+        const resumeBtn = $el('resumeDownloadBtn');
+        if (!resumeBtn) return;
+        const progress = DownloadHistory.getProgress(this.currentServiceKey, this.currentSlug);
+        const allChapters = this.chapterController.getChapters?.() || [];
+        const filtered = progress?.branchId != null
+            ? filterByBranch(allChapters, progress.branchId)
+            : allChapters;
+        const newer = DownloadHistory.findNewChapters(filtered, progress);
+        if (newer.length === 0) {
+            resumeBtn.style.display = 'none';
+            this._resumeTarget = null;
+            return;
+        }
+        const [first] = newer;
+        const last = newer[newer.length - 1];
+        resumeBtn.textContent = `Докачать новые (${newer.length} гл.)`;
+        resumeBtn.title = `С т. ${first.volume} гл. ${first.number} до т. ${last.volume} гл. ${last.number}`;
+        resumeBtn.style.display = 'block';
+        this._resumeTarget = { from: first, to: last, branchId: progress.branchId };
+    }
+
+    /**
+     * Выставляет диапазон новых глав и запускает обычное скачивание.
+     * @returns {void}
+     */
+    _handleResumeClick() {
+        if (!this._resumeTarget) return;
+        const { from, to, branchId } = this._resumeTarget;
+        const translatorSelect = $el('translatorSelect');
+        if (translatorSelect && branchId != null) {
+            translatorSelect.value = String(branchId);
+            translatorSelect.onchange?.();
+        }
+        const fromSelect = $el('chapterFromSelect');
+        const toSelect = $el('chapterToSelect');
+        if (fromSelect && toSelect) {
+            const setRangeValue = (select, ch) => {
+                const key = chapterKey(ch);
+                const opts = Array.from(select.options);
+                const match = opts.find(opt => opt.value === key)
+                    || opts.find(opt => opt.textContent === `Том ${ch.volume}`);
+                if (match) select.value = match.value;
+            };
+            setRangeValue(fromSelect, from);
+            setRangeValue(toSelect, to);
+        }
+        $el('downloadBtn')?.click();
+    }
+
+    /**
+     * Открывает экран обновления CBZ: из попапа тулбара — в отдельном окне
+     * (иначе системный диалог выбора файла/папки закроет попап), а в отдельном
+     * окне — прямо на месте.
+     * @returns {Promise<void>}
+     */
+    async _handleCbzUpdateClick() {
+        if (!this.currentSlug || !this.currentServiceKey) return;
+        const translatorSelect = $el('translatorSelect');
+        const translatorContainer = $el('translatorContainer');
+        const branchId = translatorSelect && translatorContainer?.style.display !== 'none'
+            ? parseInt(translatorSelect.value, 10)
+            : null;
+        const splitPages = Boolean($el('splitPagesCheckbox')?.checked);
+
+        if (!(await this.isInSeparateWindow())) {
+            const params = new URLSearchParams({
+                cbzUpdate: 'true',
+                slug: this.currentSlug,
+                service: this.currentServiceKey,
+                splitPages: String(splitPages)
+            });
+            if (this._activeTabId != null) params.set('tabId', String(this._activeTabId));
+            if (branchId != null && !Number.isNaN(branchId)) params.set('branchId', String(branchId));
+            await this.openInNewContext(`${extensionApi.runtime.getURL('popup.html')}?${params}`);
+            return;
+        }
+
+        const manga = this.currentManga || { name: this.currentTitle || this.currentSlug };
+        await TemplateLoader.show('cbz-update', () => CbzUpdateController.init({
+            serviceKey: this.currentServiceKey,
+            slug: this.currentSlug,
+            manga,
+            chapters: this.chapterController.getChapters?.() || [],
+            branchId,
+            splitPages,
+            authToken: this.authToken,
+            downloadManager: this.downloadManager,
+            onBack: () => this._restoreMainView()
+        }));
+    }
+
+    /**
+     * Загружает метаданные тайтла и открывает экран обновления CBZ в отдельном окне.
+     * @param {URLSearchParams} urlParams - Параметры URL окна.
+     * @returns {Promise<void>}
+     */
+    async _openCbzUpdateFromUrl(urlParams) {
+        const slug = urlParams.get('slug');
+        const serviceKey = urlParams.get('service');
+        const tabId = urlParams.get('tabId') ? parseInt(urlParams.get('tabId'), 10) : null;
+        const branchId = urlParams.get('branchId') ? parseInt(urlParams.get('branchId'), 10) : null;
+        const splitPages = urlParams.get('splitPages') === 'true';
+
+        if (tabId) setServiceTab(tabId);
+        const service = serviceRegistry.getService(serviceKey);
+        if (!service || !slug) {
+            await TemplateLoader.show('no-title');
+            return;
+        }
+        const authToken = await AuthManager.apply(serviceKey, tabId, service);
+        this._applyServiceTheme(serviceKey, $el('siteLogo'));
+        const manga = MangaPatcher.patch(await service.getManga(slug));
+        const chapters = await service.fetchChapters(slug);
+        await TemplateLoader.show('cbz-update', () => CbzUpdateController.init({
+            serviceKey,
+            slug,
+            manga,
+            chapters,
+            branchId,
+            splitPages,
+            authToken,
+            downloadManager: this.downloadManager,
+            onBack: () => window.close()
+        }));
     }
 
     /**
@@ -642,12 +801,14 @@ export class PopupController {
             log.debug('Metadata:', meta);
 
             const patched = MangaPatcher.patch(meta);
+            this.currentManga = patched;
             const chaptersCount = await this.chapterController.loadAndPopulate(
                 service, slug, chapterFromUrl, chapterToUrl, branchIdFromUrl
             );
 
             this._renderMeta({ patched, chaptersCount, slug, coverImg, desc, releaseEl, logoInfo });
             this._setReadyState({ btn, status });
+            this._updateResumeButton();
 
             if (this.chapterController.rangeNotFound) {
                 const message = 'Выбранные главы не найдены в списке глав тайтла: выберите диапазон заново';
@@ -841,6 +1002,8 @@ export class PopupController {
     _setDownloadingUIState({ btn, status, rateLimit = DEFAULT_RATE_LIMIT }) {
         btn.disabled = true;
         setDisplay('downloadBtn', 'none');
+        setDisplay('resumeDownloadBtn', 'none');
+        setDisplay('cbzUpdateBtn', 'none');
         setDisplay('formatContainer', 'none');
         setDisplay('translatorContainer', 'none');
         setDisplay('splitPagesContainer', 'none');
@@ -933,6 +1096,19 @@ export class PopupController {
                 format,
                 ...historyParams
             });
+            const allChapters = this.chapterController.getChapters?.() || [];
+            const downloadedChapters = allChapters.length > 0
+                ? selectRange(filterByBranch(allChapters, branchId), chapterRange)
+                : [];
+            if (downloadedChapters.length > 0) {
+                DownloadHistory.recordProgress({
+                    service: this.currentServiceKey,
+                    slug: this.currentSlug,
+                    branchId,
+                    format,
+                    chapters: downloadedChapters
+                });
+            }
         } catch (error) {
             log.error('Download failed:', error);
             this.showError(error.message);
@@ -1085,6 +1261,8 @@ export class PopupController {
         const hasTranslators = $el('translatorSelect')?.options.length > 1;
         if (!setDisplay('translatorContainer', hasTranslators ? 'block' : 'none'))
             log.warn('Translator container not found when resetting UI');
+        this._syncCbzUpdateButton();
+        this._updateResumeButton();
     }
 
     /**

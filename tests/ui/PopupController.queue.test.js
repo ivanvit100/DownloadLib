@@ -114,7 +114,7 @@ beforeEach(async () => {
     };
     mocks.QueueController = { init: vi.fn() };
     mocks.ExporterRegistry = { getFormats: vi.fn(() => [{ value: 'fb2', label: 'FB2' }]) };
-    mocks.DownloadHistory = { add: vi.fn() };
+    mocks.DownloadHistory = { add: vi.fn(), getProgress: vi.fn(() => null), recordProgress: vi.fn(), findNewChapters: vi.fn(() => []) };
     mocks.AuthManager = { apply: vi.fn(async () => null) };
     mocks.ChapterController = class {
         loadAndPopulate = vi.fn(async () => 0);

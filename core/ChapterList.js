@@ -4,8 +4,21 @@
  * @module core/ChapterList
  * @license MIT
  * @author ivanvit
- * @version 1.1.0
+ * @version 1.1.2
  */
+
+/**
+ * Сравнивает две главы по номеру тома, а внутри тома — по номеру главы.
+ * @param {{volume?: *, number?: *}} a - Первая глава.
+ * @param {{volume?: *, number?: *}} b - Вторая глава.
+ * @returns {number} Отрицательное число, 0 или положительное число.
+ */
+export function compareChapters(a, b) {
+    const volA = parseInt(a?.volume) || 0;
+    const volB = parseInt(b?.volume) || 0;
+    if (volA !== volB) return volA - volB;
+    return (parseFloat(a?.number) || 0) - (parseFloat(b?.number) || 0);
+}
 
 /**
  * Возвращает ключ главы, по которому она находится в списке независимо от порядка
@@ -25,12 +38,7 @@ export function chapterKey(chapter) {
  * @returns {object[]} Новый отсортированный массив.
  */
 export function sortChapters(chapters) {
-    return [...chapters].sort((a, b) => {
-        const volA = parseInt(a.volume) || 0;
-        const volB = parseInt(b.volume) || 0;
-        if (volA !== volB) return volA - volB;
-        return (parseFloat(a.number) || 0) - (parseFloat(b.number) || 0);
-    });
+    return [...chapters].sort(compareChapters);
 }
 
 /**
