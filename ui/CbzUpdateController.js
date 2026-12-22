@@ -15,88 +15,16 @@ import { createLogger } from '../core/ConsoleLogger.js';
 import { createController } from '../core/DownloadContext.js';
 import { DownloadHistory } from '../core/DownloadHistory.js';
 import {
+    ensureFolderPermission, loadFolderHandle, loadLibraryRoot, resolveSeriesFolder, saveFolderHandle,
+    writeBlobToHandle
+} from '../core/LibraryFolder.js';
+import {
     IMAGE_FORMAT_PNG_GRAY4, readCoverQuality, readImageSettings, readSkipCompression
 } from '../core/UserSettings.js';
 import { CBZExporter } from '../exporters/CBZExporter.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
 
 const log = createLogger('CbzUpdateController');
-
-const HANDLE_DB_NAME = 'downloadlib_cbz_handles';
-const HANDLE_STORE_NAME = 'folders';
-
-/**
- * Открывает (при необходимости создаёт) IndexedDB для хранения выбранной папки серии.
- * @returns {Promise<IDBDatabase>}
- */
-function openHandleDb() {
-    return new Promise((resolve, reject) => {
-        const req = globalThis.indexedDB.open(HANDLE_DB_NAME, 1);
-        req.onupgradeneeded = () => {
-            if (!req.result.objectStoreNames.contains(HANDLE_STORE_NAME))
-                req.result.createObjectStore(HANDLE_STORE_NAME);
-        };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-    });
-}
-
-/**
- * Сохраняет FileSystemDirectoryHandle папки серии в IndexedDB.
- * @param {string} key - Ключ `service:slug`.
- * @param {FileSystemDirectoryHandle} handle - Дескриптор папки.
- * @returns {Promise<void>}
- */
-async function saveFolderHandle(key, handle) {
-    if (!globalThis.indexedDB) return;
-    try {
-        const db = await openHandleDb();
-        await new Promise((resolve, reject) => {
-            const tx = db.transaction(HANDLE_STORE_NAME, 'readwrite');
-            tx.objectStore(HANDLE_STORE_NAME).put(handle, key);
-            tx.oncomplete = resolve;
-            tx.onerror = () => reject(tx.error);
-        });
-        db.close();
-    } catch (e) {
-        log.debug('Failed to save folder handle:', e);
-    }
-}
-
-/**
- * Загружает ранее сохранённый FileSystemDirectoryHandle папки серии.
- * @param {string} key - Ключ `service:slug`.
- * @returns {Promise<?FileSystemDirectoryHandle>}
- */
-async function loadFolderHandle(key) {
-    if (!globalThis.indexedDB) return null;
-    try {
-        const db = await openHandleDb();
-        const result = await new Promise((resolve, reject) => {
-            const tx = db.transaction(HANDLE_STORE_NAME, 'readonly');
-            const req = tx.objectStore(HANDLE_STORE_NAME).get(key);
-            req.onsuccess = () => resolve(req.result || null);
-            req.onerror = () => reject(req.error);
-        });
-        db.close();
-        return result;
-    } catch (e) {
-        log.debug('Failed to load folder handle:', e);
-        return null;
-    }
-}
-
-/**
- * Атомарно записывает Blob в выбранный файл (FileSystemFileHandle).
- * @param {FileSystemFileHandle} handle - Дескриптор файла.
- * @param {Blob} blob - Данные архива.
- * @returns {Promise<void>}
- */
-async function writeBlobToHandle(handle, blob) {
-    const writable = await handle.createWritable();
-    await writable.write(blob);
-    await writable.close();
-}
 
 /**
  * Форматирует короткий список номеров глав (например, `189, 190` или `191–194`).
@@ -184,22 +112,33 @@ export const CbzUpdateController = {
 
         if (hasFolderPicker) {
             const saved = await loadFolderHandle(`${context.serviceKey}:${context.slug}`);
-            if (saved) this._showSavedFolder(saved);
+            if (saved) this._showSavedFolder(saved, false);
+            else {
+                const libraryRoot = await loadLibraryRoot();
+                if (libraryRoot) this._showSavedFolder(libraryRoot, true);
+            }
         }
 
         this._bindEvents();
     },
 
     /**
-     * Показывает кнопку быстрого повтора для запомненной папки серии.
+     * Показывает кнопку быстрого повтора для запомненной папки серии
+     * либо подпапки тайтла внутри корневой папки библиотеки.
      * @param {FileSystemDirectoryHandle} handle - Дескриптор папки.
+     * @param {boolean} [isLibraryRoot=false] - Является ли handle корневой библиотекой.
      * @returns {void}
      */
-    _showSavedFolder(handle) {
+    _showSavedFolder(handle, isLibraryRoot = false) {
         this._savedFolder = handle;
+        this._savedIsLibraryRoot = isLibraryRoot;
         const savedBtn = $el('cbzSavedFolderBtn');
         const savedName = $el('cbzSavedFolderName');
-        if (savedName) savedName.textContent = `Повторить для папки: ${handle.name}`;
+        if (savedName) {
+            savedName.textContent = isLibraryRoot
+                ? `Из библиотеки: ${handle.name} / ${this._ctx.manga?.name || this._ctx.slug}`
+                : `Повторить для папки: ${handle.name}`;
+        }
         if (savedBtn) savedBtn.style.display = 'flex';
     },
 
@@ -281,16 +220,21 @@ export const CbzUpdateController = {
     async _handleSavedFolder() {
         if (!this._savedFolder) return;
         try {
-            if (typeof this._savedFolder.requestPermission === 'function') {
-                const perm = await this._savedFolder.requestPermission({ mode: 'readwrite' });
-                if (perm !== 'granted') {
-                    this._setStatus('Доступ к папке не предоставлен');
-                    return;
-                }
+            if (!(await ensureFolderPermission(this._savedFolder, 'readwrite'))) {
+                this._setStatus('Доступ к папке не предоставлен');
+                return;
             }
-            await this._scanFolder(this._savedFolder);
+            const targetDir = this._savedIsLibraryRoot
+                ? await resolveSeriesFolder(
+                    this._savedFolder, this._ctx.manga?.name || this._ctx.slug, { create: false }
+                )
+                : this._savedFolder;
+            await this._scanFolder(targetDir);
         } catch (e) {
-            this._setStatus(`Не удалось открыть папку: ${e.message}`);
+            if (e?.name === 'NotFoundError')
+                this._setStatus('Папка этой манги ещё не создана в библиотеке.');
+            else
+                this._setStatus(`Не удалось открыть папку: ${e.message}`);
         }
     },
 

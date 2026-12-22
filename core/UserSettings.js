@@ -57,6 +57,15 @@ export const IMAGE_AUTO_CROP_KEY = 'manga_parser_image_auto_crop';
 /** Размер загружаемых обложек томов: COVER_QUALITY_DEFAULT или COVER_QUALITY_ORIG. */
 export const COVER_QUALITY_KEY = 'manga_parser_cover_quality';
 
+/** Относительная подпапка внутри папки загрузок браузера (fallback, если не выбрана библиотека). */
+export const DOWNLOAD_SUBFOLDER_KEY = 'manga_parser_download_subfolder';
+
+/** Создавать отдельную подпапку с названием манги внутри папки библиотеки / подпапки. */
+export const CREATE_SERIES_FOLDER_KEY = 'manga_parser_create_series_folder';
+
+/** Добавлять ведущие нули к однозначным номерам томов (`Том_01` вместо `Том_1`). */
+export const PAD_VOLUME_NUMBERS_KEY = 'manga_parser_pad_volume_numbers';
+
 /** Стандартная обложка (~375px), минимальный трафик. */
 export const COVER_QUALITY_DEFAULT = 'default';
 
@@ -193,6 +202,21 @@ export function readImageSettings() {
         grayscale: settingsStorage.get(IMAGE_GRAYSCALE_KEY) === 'true',
         clampLevels: settingsStorage.get(IMAGE_CLAMP_LEVELS_KEY) === 'true',
         autoCrop: settingsStorage.get(IMAGE_AUTO_CROP_KEY) === 'true'
+    };
+}
+
+/**
+ * Читает настройки папок и именования файлов томов:
+ * подпапку в Загрузках (fallback), создание подпапки по названию манги
+ * (включено по умолчанию) и ведущие нули в номере тома (`Том_01`).
+ * @returns {{subfolder: string, createSeriesFolder: boolean, padVolumeNumbers: boolean}}
+ */
+export function readFolderSettings() {
+    const createRaw = settingsStorage.get(CREATE_SERIES_FOLDER_KEY);
+    return {
+        subfolder: (settingsStorage.get(DOWNLOAD_SUBFOLDER_KEY) || '').trim(),
+        createSeriesFolder: createRaw === null ? true : createRaw === 'true',
+        padVolumeNumbers: settingsStorage.get(PAD_VOLUME_NUMBERS_KEY) === 'true'
     };
 }
 

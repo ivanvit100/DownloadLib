@@ -8,15 +8,18 @@
 
 import { createLogger } from '../core/ConsoleLogger.js';
 import { collectDiagnostics, formatDiagnostics } from '../core/Diagnostics.js';
+import { clearLibraryRoot, loadLibraryRoot, saveLibraryRoot } from '../core/LibraryFolder.js';
 import { PluginManager } from '../core/PluginManager.js';
 import { RateLimitClient } from '../core/RateLimitClient.js';
 import {
-    COVER_QUALITY_KEY, DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, FIT_FB2_IMAGES_KEY, IMAGE_AUTO_CROP_KEY,
-    IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY,
+    COVER_QUALITY_KEY, CREATE_SERIES_FOLDER_KEY, DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB,
+    DOWNLOAD_SUBFOLDER_KEY, FIT_FB2_IMAGES_KEY, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY,
+    IMAGE_FORMAT_KEY, IMAGE_FORMAT_PNG_GRAY4, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY,
     IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
-    normalizeImageDimension, normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE,
-    RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readCoverQuality, readImageSettings, readPartLimitMode,
-    readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
+    normalizeImageDimension, normalizeImageQuality, PAD_VOLUME_NUMBERS_KEY, PART_LIMIT_CHAPTERS,
+    PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES,
+    readCoverQuality, readFolderSettings, readImageSettings, readPartLimitMode, readRangeMode,
+    readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../core/UserSettings.js';
 import { serviceRegistry } from '../services/ServiceRegistry.js';
 import { $el, createEl, setDisplay } from './DomUtils.js';
@@ -58,6 +61,7 @@ export const SettingsController = {
         this._renderImageSettings();
         this._renderFitFb2Images();
         this._renderRangeMode();
+        this._renderLibraryFolder();
         this._renderImageServers();
         this._renderPlugins();
         this._renderDebugInfo();
@@ -470,6 +474,93 @@ export const SettingsController = {
     },
 
     /**
+     * Отрисовывает настройки папки библиотеки и именования файлов томов.
+     * @returns {Promise<void>}
+     */
+    async _renderLibraryFolder() {
+        const hasPicker = typeof globalThis.showDirectoryPicker === 'function';
+        setDisplay('pickLibraryFolderBtn', hasPicker ? '' : 'none');
+
+        const hintEl = $el('libraryFolderHint');
+        if (hintEl && !hasPicker) {
+            hintEl.textContent = 'Выбор произвольной папки доступен только в Chrome/Edge. '
+                + 'В Firefox можно указать подпапку в Загрузках ниже.';
+        }
+
+        const { subfolder, createSeriesFolder, padVolumeNumbers } = readFolderSettings();
+        const subInput = $el('settingsDownloadSubfolder');
+        if (subInput) subInput.value = subfolder;
+
+        const createBox = $el('settingsCreateSeriesFolder');
+        if (createBox) createBox.checked = createSeriesFolder;
+
+        const padBox = $el('settingsPadVolumeNumbers');
+        if (padBox) padBox.checked = padVolumeNumbers;
+
+        const saved = hasPicker ? await loadLibraryRoot() : null;
+        this._updateLibraryFolderLabel(saved);
+    },
+
+    /**
+     * Обновляет подпись выбранной папки библиотеки и видимость кнопки сброса.
+     * @param {?FileSystemDirectoryHandle} handle - Сохранённый дескриптор папки.
+     * @returns {void}
+     */
+    _updateLibraryFolderLabel(handle) {
+        const nameEl = $el('libraryFolderName');
+        if (nameEl) nameEl.textContent = handle ? handle.name : 'Не выбрана';
+        setDisplay('clearLibraryFolderBtn', handle ? '' : 'none');
+    },
+
+    /**
+     * Навешивает обработчики секции «Папка библиотеки».
+     * @returns {void}
+     */
+    _bindLibraryFolder() {
+        const pickBtn = $el('pickLibraryFolderBtn');
+        if (pickBtn) {
+            pickBtn.addEventListener('click', async () => {
+                try {
+                    const dirHandle = await globalThis.showDirectoryPicker({ mode: 'readwrite' });
+                    await saveLibraryRoot(dirHandle);
+                    this._updateLibraryFolderLabel(dirHandle);
+                } catch (e) {
+                    if (e?.name !== 'AbortError') log.warn('Failed to pick library folder:', e);
+                }
+            });
+        }
+
+        const clearBtn = $el('clearLibraryFolderBtn');
+        if (clearBtn) {
+            clearBtn.addEventListener('click', async () => {
+                await clearLibraryRoot();
+                this._updateLibraryFolderLabel(null);
+            });
+        }
+
+        const subInput = $el('settingsDownloadSubfolder');
+        if (subInput) {
+            subInput.addEventListener('change', () => {
+                const value = subInput.value.trim();
+                if (value) settingsStorage.set(DOWNLOAD_SUBFOLDER_KEY, value);
+                else settingsStorage.remove(DOWNLOAD_SUBFOLDER_KEY);
+            });
+        }
+
+        const createBox = $el('settingsCreateSeriesFolder');
+        if (createBox) {
+            createBox.addEventListener('change', () =>
+                settingsStorage.set(CREATE_SERIES_FOLDER_KEY, createBox.checked));
+        }
+
+        const padBox = $el('settingsPadVolumeNumbers');
+        if (padBox) {
+            padBox.addEventListener('change', () =>
+                settingsStorage.set(PAD_VOLUME_NUMBERS_KEY, padBox.checked));
+        }
+    },
+
+    /**
      * Навешивает обработчики на все элементы управления экрана настроек: кнопку
      * "назад", сохранение лимита запросов и лимитов части файла (размер и число глав),
      * переключение режима ограничения части, режима диапазона глав/томов, загрузку
@@ -542,6 +633,7 @@ export const SettingsController = {
         }
 
         this._bindImageSettings();
+        this._bindLibraryFolder();
 
         const fitFb2ImagesCheckbox = $el('settingsFitFb2Images');
         if (fitFb2ImagesCheckbox) {

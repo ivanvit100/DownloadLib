@@ -45,6 +45,31 @@
 </div>
 
 <div class="settings-section">
+    <div class="settings-section-title">Папка библиотеки</div>
+    <div class="settings-row">
+        <span class="settings-label">Основная папка</span>
+        <span id="libraryFolderName" class="settings-folder-value">Не выбрана</span>
+    </div>
+    <div class="settings-folder-actions">
+        <button type="button" id="pickLibraryFolderBtn" class="settings-btn-outline">Выбрать папку</button>
+        <button type="button" id="clearLibraryFolderBtn" class="settings-btn-outline settings-folder-clear" style="display:none">Сбросить</button>
+    </div>
+    <div id="libraryFolderHint" class="settings-hint">Любая папка или диск: внутри создаётся папка с названием манги, файлы пишутся без дублей (1) и связываются с «Обновлением CBZ».</div>
+    <div class="settings-row settings-folder-subrow">
+        <label class="settings-label" for="settingsDownloadSubfolder" title="Используется, если основная папка не выбрана или нет доступа (и в Firefox)">Подпапка в Загрузках</label>
+        <input id="settingsDownloadSubfolder" type="text" class="settings-text-input" placeholder="напр. Manga">
+    </div>
+    <div class="settings-row">
+        <label class="settings-label" for="settingsCreateSeriesFolder" title="Создавать отдельную подпапку с названием манги внутри основной папки / подпапки">Папка с названием манги</label>
+        <input id="settingsCreateSeriesFolder" type="checkbox" class="settings-checkbox">
+    </div>
+    <div class="settings-row">
+        <label class="settings-label" for="settingsPadVolumeNumbers" title="Сохранять однозначные тома как Том_01, Том_02 — для правильной сортировки на читалках">Ведущие нули (Том_01)</label>
+        <input id="settingsPadVolumeNumbers" type="checkbox" class="settings-checkbox">
+    </div>
+</div>
+
+<div class="settings-section">
     <div class="settings-section-title">Изображения</div>
     <div class="settings-row settings-server-row">
         <label class="settings-label" for="settingsCoverQuality" title="Загружать отдельную обложку для каждого тома: стандартную (~375px) или оригинал (HD)">Обложки томов</label>

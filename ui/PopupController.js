@@ -15,6 +15,7 @@ import { createController } from '../core/DownloadContext.js';
 import { DownloadHistory } from '../core/DownloadHistory.js';
 import { DownloadManager } from '../core/DownloadManager.js';
 import { DownloadQueueClient } from '../core/DownloadQueueClient.js';
+import { ensureFolderPermission, loadLibraryRoot } from '../core/LibraryFolder.js';
 import { MangaPatcher } from '../core/MangaPatcher.js';
 import { MSG } from '../core/MessageTypes.js';
 import { PluginManager } from '../core/PluginManager.js';
@@ -868,6 +869,8 @@ export class PopupController {
 
         if (downloadBtn) {
             downloadBtn.addEventListener('click', async () => {
+                const libraryRoot = await loadLibraryRoot();
+                if (libraryRoot) await ensureFolderPermission(libraryRoot, 'readwrite');
                 const inSeparateWindow = await this.isInSeparateWindow();
                 const reply = await DownloadQueueClient.request({
                     params: this._downloadWindowParams().toString(),

@@ -1066,3 +1066,39 @@ input[type="number"] {
     margin-top: 6px;
     margin-bottom: 6px;
 }
+.settings-folder-actions {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+.settings-folder-clear {
+    width: auto !important;
+    white-space: nowrap;
+}
+.settings-folder-value {
+    color: #ddd;
+    font-size: 12px;
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.settings-folder-subrow {
+    margin-top: 10px;
+    gap: 8px;
+}
+.settings-text-input {
+    width: 130px;
+    padding: 6px 8px;
+    font-size: 13px;
+    background: #252527;
+    color: #fff;
+    border: 1px solid #444;
+    border-radius: 4px;
+    box-sizing: border-box;
+}
+.settings-text-input:focus, .settings-text-input:hover {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 5px var(--primary-color);
+}

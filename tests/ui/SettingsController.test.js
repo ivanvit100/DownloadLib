@@ -900,4 +900,62 @@ describe('debug info', () => {
         await SettingsController._copyDebugInfo(button);
         expect(button.textContent).toBe('Не удалось скопировать');
     });
+
+    it('renders and persists library folder settings (picker, clear, subfolder, checkboxes)', async () => {
+        document.body.insertAdjacentHTML('beforeend', `
+            <span id="libraryFolderName">Не выбрана</span>
+            <button id="pickLibraryFolderBtn"></button>
+            <button id="clearLibraryFolderBtn" style="display:none"></button>
+            <div id="libraryFolderHint"></div>
+            <input id="settingsDownloadSubfolder" type="text" />
+            <input id="settingsCreateSeriesFolder" type="checkbox" />
+            <input id="settingsPadVolumeNumbers" type="checkbox" />
+        `);
+        const dirHandle = { name: 'E-Ink Manga' };
+        globalThis.showDirectoryPicker = vi.fn()
+            .mockResolvedValueOnce(dirHandle)
+            .mockRejectedValueOnce(Object.assign(new Error('cancel'), { name: 'AbortError' }))
+            .mockRejectedValueOnce(new Error('boom'));
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        await SettingsController._renderLibraryFolder();
+        SettingsController._bindLibraryFolder();
+        expect(document.getElementById('libraryFolderName').textContent).toBe('Не выбрана');
+        expect(document.getElementById('settingsCreateSeriesFolder').checked).toBe(true);
+        expect(document.getElementById('settingsPadVolumeNumbers').checked).toBe(false);
+
+        document.getElementById('pickLibraryFolderBtn').click();
+        await vi.waitFor(() => expect(document.getElementById('libraryFolderName').textContent).toBe('E-Ink Manga'));
+        expect(document.getElementById('clearLibraryFolderBtn').style.display).toBe('');
+
+        document.getElementById('pickLibraryFolderBtn').click();
+        await Promise.resolve();
+        document.getElementById('pickLibraryFolderBtn').click();
+        await vi.waitFor(() => expect(warnSpy).toHaveBeenCalled());
+
+        document.getElementById('clearLibraryFolderBtn').click();
+        await vi.waitFor(() => expect(document.getElementById('libraryFolderName').textContent).toBe('Не выбрана'));
+
+        const sub = document.getElementById('settingsDownloadSubfolder');
+        sub.value = 'Manga';
+        sub.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_download_subfolder')).toBe('Manga');
+        sub.value = '   ';
+        sub.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_download_subfolder')).toBeNull();
+
+        const createBox = document.getElementById('settingsCreateSeriesFolder');
+        createBox.checked = false;
+        createBox.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_create_series_folder')).toBe('false');
+
+        const padBox = document.getElementById('settingsPadVolumeNumbers');
+        padBox.checked = true;
+        padBox.dispatchEvent(new Event('change'));
+        expect(localStorage.getItem('manga_parser_pad_volume_numbers')).toBe('true');
+
+        delete globalThis.showDirectoryPicker;
+        await SettingsController._renderLibraryFolder();
+        expect(document.getElementById('pickLibraryFolderBtn').style.display).toBe('none');
+    });
 });

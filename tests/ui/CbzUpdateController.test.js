@@ -188,6 +188,7 @@ describe('CbzUpdateController', () => {
         const createdFiles = new Map();
         const dirHandle = {
             name: 'Загрузки',
+            queryPermission: vi.fn(async () => 'prompt'),
             requestPermission: vi.fn(async () => 'granted'),
             values: async function * () {
                 yield { kind: 'file', name: 'readme.txt' };
@@ -379,5 +380,63 @@ describe('CbzUpdateController', () => {
             onBack: vi.fn()
         });
         expect(document.getElementById('cbzTranslatorInfo').textContent).toBe('Перевод: Mafu Team');
+    });
+
+    it('falls back to global library root and handles missing series subfolder cleanly', async () => {
+        const seriesDir = {
+            name: 'Серия',
+            values: async function * () {}
+        };
+        const rootHandle = {
+            name: 'Manga',
+            queryPermission: vi.fn(async () => 'granted'),
+            getDirectoryHandle: vi.fn()
+                .mockResolvedValueOnce(seriesDir)
+                .mockRejectedValueOnce(Object.assign(new Error('missing'), { name: 'NotFoundError' }))
+        };
+        globalThis.showDirectoryPicker = vi.fn(async () => rootHandle);
+
+        const store = new Map([['__library_root__', rootHandle]]);
+        const fakeDb = {
+            objectStoreNames: { contains: () => true },
+            close: vi.fn(),
+            transaction: () => {
+                const tx = { oncomplete: null, onerror: null };
+                tx.objectStore = () => ({
+                    get: key => {
+                        const req = { result: undefined, onsuccess: null, onerror: null };
+                        setTimeout(() => { req.result = store.get(key); req.onsuccess?.(); }, 0);
+                        return req;
+                    }
+                });
+                return tx;
+            }
+        };
+        globalThis.indexedDB = {
+            open: () => {
+                const req = { result: fakeDb, onupgradeneeded: null, onsuccess: null, onerror: null };
+                setTimeout(() => req.onsuccess?.(), 0);
+                return req;
+            }
+        };
+
+        await CbzUpdateController.init({
+            serviceKey: 'mangalib',
+            slug: 'other-series',
+            manga: { name: 'Серия' },
+            chapters: [],
+            branchId: null,
+            splitPages: false,
+            authToken: null,
+            downloadManager: makeDownloadManager(),
+            onBack: vi.fn()
+        });
+        expect(document.getElementById('cbzSavedFolderName').textContent).toBe('Из библиотеки: Manga / Серия');
+
+        await CbzUpdateController._handleSavedFolder();
+        expect(rootHandle.getDirectoryHandle).toHaveBeenCalledWith('Серия', { create: false });
+
+        await CbzUpdateController._handleSavedFolder();
+        expect(document.getElementById('cbzStatus').textContent).toContain('ещё не создана');
     });
 });

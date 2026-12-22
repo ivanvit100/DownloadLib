@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
-    COVER_QUALITY_DEFAULT, COVER_QUALITY_KEY, COVER_QUALITY_ORIG, DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_CHAPTERS,
-    DEFAULT_MAX_SIZE_MB, IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_KEY,
-    IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY, IMAGE_MAX_WIDTH_KEY,
-    IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY, normalizeImageDimension,
-    normalizeImageQuality, PART_LIMIT_CHAPTERS, PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS,
-    RANGE_MODE_KEY, RANGE_MODE_VOLUMES, readCoverQuality, readImageSettings, readPartLimit, readPartLimitMode,
+    COVER_QUALITY_DEFAULT, COVER_QUALITY_KEY, COVER_QUALITY_ORIG, CREATE_SERIES_FOLDER_KEY,
+    DEFAULT_IMAGE_QUALITY, DEFAULT_MAX_CHAPTERS, DEFAULT_MAX_SIZE_MB, DOWNLOAD_SUBFOLDER_KEY,
+    IMAGE_AUTO_CROP_KEY, IMAGE_CLAMP_LEVELS_KEY, IMAGE_FORMAT_JPEG, IMAGE_FORMAT_KEY,
+    IMAGE_FORMAT_PNG_GRAY4, IMAGE_FORMAT_WEBP, IMAGE_GRAYSCALE_KEY, IMAGE_MAX_HEIGHT_KEY,
+    IMAGE_MAX_WIDTH_KEY, IMAGE_QUALITY_KEY, imageServerStorageKey, MAX_CHAPTERS_KEY, MAX_SIZE_KEY,
+    normalizeImageDimension, normalizeImageQuality, PAD_VOLUME_NUMBERS_KEY, PART_LIMIT_CHAPTERS,
+    PART_LIMIT_MODE_KEY, PART_LIMIT_SIZE, RANGE_MODE_CHAPTERS, RANGE_MODE_KEY, RANGE_MODE_VOLUMES,
+    readCoverQuality, readFolderSettings, readImageSettings, readPartLimit, readPartLimitMode,
     readRangeMode, readSkipCompression, settingsStorage, SKIP_COMPRESSION_KEY
 } from '../../core/UserSettings.js';
 
@@ -160,6 +162,24 @@ describe('core/UserSettings', () => {
             expect(COVER_QUALITY_KEY).toBe('manga_parser_cover_quality');
             if (stored !== null) localStorage.setItem(COVER_QUALITY_KEY, stored);
             expect(readCoverQuality()).toBe(expected);
+        });
+    });
+
+    describe('readFolderSettings', () => {
+        it('Reads defaults and stored folder preferences', () => {
+            expect(readFolderSettings()).toEqual({
+                subfolder: '',
+                createSeriesFolder: true,
+                padVolumeNumbers: false
+            });
+            localStorage.setItem(DOWNLOAD_SUBFOLDER_KEY, '  Manga  ');
+            localStorage.setItem(CREATE_SERIES_FOLDER_KEY, 'false');
+            localStorage.setItem(PAD_VOLUME_NUMBERS_KEY, 'true');
+            expect(readFolderSettings()).toEqual({
+                subfolder: 'Manga',
+                createSeriesFolder: false,
+                padVolumeNumbers: true
+            });
         });
     });
 });
