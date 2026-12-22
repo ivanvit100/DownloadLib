@@ -127,6 +127,22 @@ function extensionMismatchNote(extensions, imageSettings) {
 }
 
 /**
+ * Находит читаемое название команды переводчика по branchId из списка глав.
+ * @param {object[]} chapters - Список глав с полем branches.
+ * @param {?number} branchId - id выбранной ветки перевода.
+ * @returns {string}
+ */
+function resolveTranslatorLabel(chapters, branchId) {
+    if (branchId == null) return 'Перевод: основной (по умолчанию)';
+    for (const ch of chapters || []) {
+        const match = ch.branches?.find(b => b.branch_id === branchId);
+        const name = match?.teams?.[0]?.name;
+        if (name) return `Перевод: ${name}`;
+    }
+    return `Перевод: #${branchId}`;
+}
+
+/**
  * Синглтон-контроллер экрана обновления одного CBZ-файла и синхронизации папки серии.
  * @namespace CbzUpdateController
  */
@@ -153,35 +169,38 @@ export const CbzUpdateController = {
         if (nameEl) nameEl.textContent = context.manga?.name || context.slug;
 
         const translatorEl = $el('cbzTranslatorInfo');
-        if (translatorEl) {
-            translatorEl.textContent = context.branchId != null
-                ? `Ветка перевода: #${context.branchId}`
-                : 'Перевод: по умолчанию';
-        }
+        if (translatorEl) translatorEl.textContent = resolveTranslatorLabel(context.chapters, context.branchId);
 
         const hasFolderPicker = typeof globalThis.showDirectoryPicker === 'function';
-        setDisplay('cbzPickFolderBtn', hasFolderPicker ? 'block' : 'none');
+        setDisplay('cbzPickFolderBtn', hasFolderPicker ? 'flex' : 'none');
 
         const hintEl = $el('cbzFolderHint');
         if (hintEl) {
             hintEl.textContent = hasFolderPicker
-                ? 'В папке архивы дополняются и создаются автоматически без дубликатов.'
-                : 'Синхронизация папки доступна в Chrome/Edge. Здесь можно дополнить один .cbz файл.';
+                ? 'Сначала покажем список изменений — без подтверждения файлы не трогаем.'
+                : 'Выбор папки доступен только в Chrome/Edge. '
+                    + 'Здесь можно дополнить один .cbz файл — сначала покажем план.';
         }
 
         if (hasFolderPicker) {
             const saved = await loadFolderHandle(`${context.serviceKey}:${context.slug}`);
-            if (saved) {
-                this._savedFolder = saved;
-                const savedBtn = $el('cbzSavedFolderBtn');
-                if (savedBtn) {
-                    savedBtn.textContent = `Синхронизировать папку: ${saved.name}`;
-                    savedBtn.style.display = 'block';
-                }
-            }
+            if (saved) this._showSavedFolder(saved);
         }
 
         this._bindEvents();
+    },
+
+    /**
+     * Показывает кнопку быстрого повтора для запомненной папки серии.
+     * @param {FileSystemDirectoryHandle} handle - Дескриптор папки.
+     * @returns {void}
+     */
+    _showSavedFolder(handle) {
+        this._savedFolder = handle;
+        const savedBtn = $el('cbzSavedFolderBtn');
+        const savedName = $el('cbzSavedFolderName');
+        if (savedName) savedName.textContent = `Повторить для папки: ${handle.name}`;
+        if (savedBtn) savedBtn.style.display = 'flex';
     },
 
     /**
@@ -248,12 +267,7 @@ export const CbzUpdateController = {
         try {
             const dirHandle = await globalThis.showDirectoryPicker({ mode: 'readwrite' });
             await saveFolderHandle(`${this._ctx.serviceKey}:${this._ctx.slug}`, dirHandle);
-            this._savedFolder = dirHandle;
-            const savedBtn = $el('cbzSavedFolderBtn');
-            if (savedBtn) {
-                savedBtn.textContent = `Синхронизировать папку: ${dirHandle.name}`;
-                savedBtn.style.display = 'block';
-            }
+            this._showSavedFolder(dirHandle);
             await this._scanFolder(dirHandle);
         } catch (e) {
             if (e?.name !== 'AbortError') this._setStatus(`Ошибка выбора папки: ${e.message}`);

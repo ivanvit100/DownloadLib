@@ -107,7 +107,7 @@ describe('CbzUpdateController', () => {
         });
 
         expect(document.getElementById('cbzPickFolderBtn').style.display).toBe('none');
-        expect(document.getElementById('cbzTranslatorInfo').textContent).toContain('#2');
+        expect(document.getElementById('cbzTranslatorInfo').textContent).toBe('Перевод: #2');
         document.getElementById('cbzBackBtn').click();
         expect(onBack).toHaveBeenCalledTimes(1);
 
@@ -224,7 +224,7 @@ describe('CbzUpdateController', () => {
         expect(document.getElementById('cbzPlanList').textContent).toContain('+1 гл. (189)');
         expect(document.getElementById('cbzPlanList').textContent).toContain('Том 15 (новый файл)');
         expect(document.getElementById('cbzPlanList').textContent).toContain('Пропущены отсутствующие старые тома: 1');
-        expect(document.getElementById('cbzSavedFolderBtn').style.display).toBe('block');
+        expect(document.getElementById('cbzSavedFolderBtn').style.display).toBe('flex');
 
         document.getElementById('cbzApplyBtn').click();
         await vi.waitFor(() => expect(document.getElementById('cbzStatus').textContent).toContain('Обновлено томов: 1, создано: 1'));
@@ -353,7 +353,7 @@ describe('CbzUpdateController', () => {
             downloadManager: dm,
             onBack: vi.fn()
         });
-        expect(document.getElementById('cbzSavedFolderBtn').textContent).toContain('Manga');
+        expect(document.getElementById('cbzSavedFolderName').textContent).toBe('Повторить для папки: Manga');
 
         const blob = await makeCbzBlob('Серия Том 14', [
             { title: 'Глава 188', volume: '14', number: '188', content: [imgBlock('AAAA', 'image/png')] }
@@ -364,5 +364,20 @@ describe('CbzUpdateController', () => {
         ];
         await CbzUpdateController._scanSingleFile(new File([blob], 'v14.cbz'), null);
         expect(document.getElementById('cbzWarning').textContent).toContain('WEBP');
+    });
+
+    it('shows the translator team name when branch metadata is present', async () => {
+        await CbzUpdateController.init({
+            serviceKey: 'mangalib',
+            slug: 'series',
+            manga: { name: 'Серия' },
+            chapters: [{ id: 1, volume: '14', number: '188', branches: [{ branch_id: 7, teams: [{ name: 'Mafu Team' }] }] }],
+            branchId: 7,
+            splitPages: false,
+            authToken: null,
+            downloadManager: makeDownloadManager(),
+            onBack: vi.fn()
+        });
+        expect(document.getElementById('cbzTranslatorInfo').textContent).toBe('Перевод: Mafu Team');
     });
 });

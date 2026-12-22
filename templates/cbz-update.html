@@ -5,10 +5,19 @@
 
 <div class="settings-section">
     <div id="cbzSeriesName" class="settings-section-title"></div>
-    <div id="cbzTranslatorInfo" class="cbz-hint"></div>
-    <button id="cbzSavedFolderBtn" class="settings-btn-outline" style="display:none"></button>
-    <button id="cbzPickFolderBtn" class="settings-btn-outline">Синхронизировать папку серии</button>
-    <button id="cbzPickFileBtn" class="settings-btn-outline">Дополнить один .cbz файл</button>
+    <div id="cbzTranslatorInfo" class="cbz-hint cbz-translator"></div>
+    <button type="button" id="cbzSavedFolderBtn" class="cbz-action-btn cbz-action-btn--saved" style="display:none">
+        <span id="cbzSavedFolderName" class="cbz-action-title"></span>
+        <span class="cbz-action-desc">Проверить папку заново, дописать пропуски и создать новые тома</span>
+    </button>
+    <button type="button" id="cbzPickFolderBtn" class="cbz-action-btn">
+        <span class="cbz-action-title">Выбрать папку с томами</span>
+        <span class="cbz-action-desc">Найдёт все .cbz этой манги, докачает пропуски в неполные тома и создаст новые тома</span>
+    </button>
+    <button type="button" id="cbzPickFileBtn" class="cbz-action-btn">
+        <span class="cbz-action-title">Выбрать один .cbz файл</span>
+        <span class="cbz-action-desc">Проверит один том и добавит недостающие главы без перекачивания старых</span>
+    </button>
     <input id="cbzFileInput" type="file" accept=".cbz" style="display:none">
     <div id="cbzFolderHint" class="cbz-hint"></div>
 </div>
@@ -18,7 +27,7 @@
     <div id="cbzWarning" class="cbz-warning" style="display:none"></div>
     <div id="cbzPlanList" class="cbz-plan-list"></div>
     <div id="cbzOverwriteRow" class="settings-row">
-        <label class="settings-label" for="cbzOverwriteCheckbox">Перезаписать файлы на месте</label>
+        <label class="settings-label" for="cbzOverwriteCheckbox">Заменить исходные файлы (иначе скачать копии)</label>
         <input id="cbzOverwriteCheckbox" type="checkbox" class="settings-checkbox" checked>
     </div>
     <button id="cbzApplyBtn">Скачать и обновить</button>
